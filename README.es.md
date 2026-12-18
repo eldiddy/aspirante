@@ -26,6 +26,8 @@ Estos comandos no se verificaron en un entorno ROS. En el [README en inglés](RE
 - **Habitación rectangular:** al reducir el tamaño de celda de la grilla se logró una cobertura completa y ordenada (Fig. 6, §5.2 y §6.1).
 - **Dos ambientes:** la cobertura quedó incompleta. Algunas metas cayeron sobre la pared divisoria y la grilla no representó bien la conexión entre las habitaciones (Figs. 7 y 8, §6.2).
 
+Después de la entrega corregí varios errores del planificador (celdas desconocidas tratadas como libres, origen fijo, saltos en línea recta y pose leída desde `/odom`). Los resultados del informe corresponden al código original. Las correcciones tienen pruebas offline (`pytest -q tests`), pero no se han probado en ROS ni en Gazebo. El detalle está en la sección [Fixed after submission](README.md#fixed-after-submission) del README en inglés.
+
 En el README en inglés están las limitaciones, los problemas conocidos del código, el trabajo futuro y los créditos (curso, profesores y archivos TurtleBot3 de ROBOTIS bajo Apache-2.0).
 
 **Licencia:** la licencia del código propio está pendiente; `package.xml` dice `TODO`.
