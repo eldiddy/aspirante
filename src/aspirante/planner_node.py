@@ -29,9 +29,10 @@ from aspirante.edges import edge_loops
 class CoveragePlanner(BasicNavigator):
     def __init__(self):
         super().__init__("coverage_planner")
-        self.declare_parameter("cell_size", 0.3)  # lane spacing, about the robot's width
+        self.declare_parameter("cell_size", 0.25)  # lane spacing: 5 cm overlap with the 0.30 m cleaning width
         self.declare_parameter("robot_radius", 0.2)  # lane centres this far from walls (footprint half-width 0.155)
-        self.declare_parameter("edge_clearance", 0.22)  # robot centre to wall on the edge pass; 0 disables it
+        self.declare_parameter("lanes", True)  # false: edge pass only (for tuning)
+        self.declare_parameter("edge_clearance", 0.27)  # > 0.257, the footprint's turning radius; 0 disables it
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.map = None
         self.create_subscription(OccupancyGrid, "/map", self._on_map, latched)
@@ -99,7 +100,10 @@ class CoveragePlanner(BasicNavigator):
             start_xy,
             self._param("edge_clearance"),
         )
-        self.get_logger().info(f"Edge pass: {len(loops)} loops")
+        self.get_logger().info(
+            f"Edge pass: {len(loops)} loops, "
+            f"{sum(np.linalg.norm(np.diff(p, axis=0), axis=1).sum() for p in loops):.1f} m"
+        )
         failed = 0
         while loops:
             x, y = self.robot_xy()
@@ -112,17 +116,28 @@ class CoveragePlanner(BasicNavigator):
             if dist[k][i] > 0.3 and not self.transit(tuple(loop[0])):
                 failed += 1
                 continue
-            # in two halves: a closed path ends where it starts and the goal checker would stop at once
-            half = len(loop) // 2
-            for part in (loop[: half + 1], loop[half:]):
-                if not self.drive(self.polyline([tuple(p) for p in part]), controller="Lane"):
+            # in pieces of about 2 m: a closed path ends where it starts (the goal checker would stop at
+            # once), and a piece blocked at a tight corner only skips that piece
+            dense = self.polyline([tuple(p) for p in loop]).poses
+            for k in range(0, len(dense) - 1, 40):
+                piece = Path(header=dense[0].header, poses=dense[k : k + 41])
+                x, y = self.robot_xy()
+                start = piece.poses[0].pose.position
+                if math.hypot(start.x - x, start.y - y) > 0.3 and not self.transit((start.x, start.y)):
                     failed += 1
-                    break
+                    continue
+                ok = self.drive(piece)
+                failed += not ok
+                end = piece.poses[-1].pose.position
+                x, y = self.robot_xy()
+                self.get_logger().info(
+                    f"Edge piece to ({end.x:.2f}, {end.y:.2f}): {'ok' if ok else 'failed'}, robot at ({x:.2f}, {y:.2f})"
+                )
         return failed
 
-    def drive(self, path, controller="FollowPath"):
-        """Follow a path with one of the controller server's plugins; True on success."""
-        if not self.followPath(path, controller_id=controller):
+    def drive(self, path):
+        """Follow a path with the controller server (MPPI); True on success."""
+        if not self.followPath(path):
             return False
         while not self.isTaskComplete():
             rclpy.spin_once(self, timeout_sec=0.1)
@@ -167,7 +182,7 @@ class CoveragePlanner(BasicNavigator):
 
         t0 = time.monotonic()
         failed = 0
-        for i, (a, b) in enumerate(zip(goals, goals[1:])):
+        for i, (a, b) in enumerate(zip(goals, goals[1:]) if self._param("lanes") else []):
             if i % 10 == 0:
                 self.get_logger().info(f"Lane {i}/{len(goals) - 1}")
             pa, pb = grid.cell_to_world(a), grid.cell_to_world(b)
@@ -176,7 +191,7 @@ class CoveragePlanner(BasicNavigator):
                 if math.hypot(x - pa[0], y - pa[1]) > 0.3 and not self.transit(pa):
                     failed += 1
                     continue
-                ok = self.drive(self.straight(pa, pb), controller="Lane")
+                ok = self.drive(self.straight(pa, pb))
             else:
                 ok = self.transit(pb)
             failed += not ok

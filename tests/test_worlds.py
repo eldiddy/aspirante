@@ -8,7 +8,7 @@ def test_every_room_is_reachable_on_the_planner_grid(name):
     house = worlds.HOUSES[name]()
     occ, (ox, oy) = worlds.occupancy(house)
     grid = coverage.reduce_map(
-        occ.ravel(), occ.shape[1], occ.shape[0], worlds.RES, ox, oy, 0.3, occupied_thresh=50, robot_radius=0.2
+        occ.ravel(), occ.shape[1], occ.shape[0], worlds.RES, ox, oy, 0.25, occupied_thresh=50, robot_radius=0.2
     )
     reach = coverage.bfs_weights(grid.free, coverage.start_cell(grid, *house.start)) > 0
     # only small pockets boxed in by furniture may be left out

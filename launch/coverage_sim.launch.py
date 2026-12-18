@@ -59,7 +59,12 @@ def setup(context):
         Node(
             package="aspirante",
             executable="coverage_planner",
-            parameters=[sim],
+            parameters=[
+                sim,
+                {
+                    "lanes": LaunchConfiguration("lanes").perform(context) == "true",
+                },
+            ],
             output="screen",
         ),
         Node(
@@ -94,6 +99,7 @@ def generate_launch_description():
             DeclareLaunchArgument("headless", default_value="True"),
             DeclareLaunchArgument("rviz", default_value="False"),
             DeclareLaunchArgument("record", default_value="false"),
+            DeclareLaunchArgument("lanes", default_value="true", description="false: edge pass only"),
             OpaqueFunction(function=setup),
         ]
     )
