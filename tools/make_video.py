@@ -127,7 +127,8 @@ def main():
         layer = img.copy()
         layer[mask > 0] = PAINT
         img = cv2.addWeighted(layer, 0.45, img, 0.55, 0)
-        path = project(np.c_[trail[:i, 1:], np.zeros(i)]).round().astype(np.int32)
+        j = max(0, i - int(30 / np.diff(trail[:, 0]).mean()))  # trail of the last 30 s
+        path = project(np.c_[trail[j:i, 1:], np.zeros(i - j)]).round().astype(np.int32)
         if len(path) > 1:
             cv2.polylines(img, [path], False, TRAIL, 2, cv2.LINE_AA)
             cv2.circle(img, tuple(path[-1]), 7, (255, 255, 255), -1, cv2.LINE_AA)
@@ -140,23 +141,37 @@ def main():
             cv2.rectangle(img, (x0 - 3, y0 - 3), (x0 + hero.shape[1] + 2, y0 + hero.shape[0] + 2), (255, 255, 255), -1)
             img[y0 : y0 + hero.shape[0], x0 : x0 + hero.shape[1]] = hero
         cov = (swept & reach).sum() / reach.sum()
-        cv2.rectangle(img, (0, 0), (w, 54), (235, 240, 238), -1)
+        img = np.vstack([np.full((54, w, 3), (235, 240, 238), np.uint8), img])  # header above the picture
         cv2.putText(img, info["title"].replace("·", "-"), (18, 36), cv2.FONT_HERSHEY_DUPLEX, 0.9, INK, 1, cv2.LINE_AA)
         label = f"swept {cov:5.1%} of reachable floor   t = {t - t0:4.0f} s (sim)"
         size = cv2.getTextSize(label, cv2.FONT_HERSHEY_DUPLEX, 0.75, 1)[0]
         cv2.putText(img, label, (w - size[0] - 18, 35), cv2.FONT_HERSHEY_DUPLEX, 0.75, INK, 1, cv2.LINE_AA)
         out_frames.append(img)
-    out_frames += [out_frames[-1]] * fps * 2  # hold the last frame
+    end = out_frames[-1].copy()
+    lines = [
+        f"{result['swept_floor_m2']:.1f} m2 swept",
+        f"{result['coverage_of_reachable']:.1%} of reachable floor",
+        f"{result['sim_time_s'] / 60:.0f} min, {result['path_length_m']:.0f} m driven",
+    ]
+    h = end.shape[0]
+    box = (w // 2 - 230, h // 2 - 95, w // 2 + 230, h // 2 + 95)
+    shade = end.copy()
+    cv2.rectangle(shade, box[:2], box[2:], (235, 240, 238), -1)
+    end = cv2.addWeighted(shade, 0.85, end, 0.15, 0)
+    for k, text in enumerate(lines):
+        size = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, 1.0, 1)[0]
+        cv2.putText(end, text, (w // 2 - size[0] // 2, h // 2 - 40 + 50 * k), cv2.FONT_HERSHEY_DUPLEX, 1.0, INK, 1, cv2.LINE_AA)
+    out_frames += [out_frames[-1]] * fps + [end] * fps * 3  # hold the last frame, then the totals
 
     os.makedirs(a.out, exist_ok=True)
     mp4 = os.path.join(a.out, a.house + ".mp4")
     ffmpeg = subprocess.Popen(
-        ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "960x540", "-r", str(fps),
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "960x580", "-r", str(fps),
          "-i", "-", "-c:v", "libx264", "-crf", "28", "-preset", "slow", "-pix_fmt", "yuv420p", "-movflags", "+faststart", mp4],
         stdin=subprocess.PIPE,
     )  # fmt: skip
     for f in out_frames:
-        ffmpeg.stdin.write(cv2.resize(f, (960, 540), interpolation=cv2.INTER_AREA).tobytes())
+        ffmpeg.stdin.write(cv2.resize(f, (960, 580), interpolation=cv2.INTER_AREA).tobytes())
     ffmpeg.stdin.close()
     if ffmpeg.wait():
         raise RuntimeError("ffmpeg failed")
@@ -170,7 +185,8 @@ def main():
 
     pics = [Image.fromarray(f).convert("P", palette=Image.ADAPTIVE, colors=128) for f in gif_frames]
     pics[0].save(gif, save_all=True, append_images=pics[1:], duration=200, loop=0, optimize=True)
-    cv2.imwrite(os.path.join(a.out, a.house + "_final.jpg"), out_frames[-1], [cv2.IMWRITE_JPEG_QUALITY, 88])
+    final = out_frames[-1 - 3 * fps]  # last frame before the totals card
+    cv2.imwrite(os.path.join(a.out, a.house + "_final.jpg"), final, [cv2.IMWRITE_JPEG_QUALITY, 88])
     print(
         f"{mp4} ({os.path.getsize(mp4) / 1e6:.1f} MB), {gif} ({os.path.getsize(gif) / 1e6:.1f} MB), coverage {cov:.1%}"
     )

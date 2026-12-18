@@ -15,6 +15,7 @@ import time
 import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseStamped
+from lifecycle_msgs.srv import GetState
 from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
 from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.duration import Duration
@@ -43,6 +44,18 @@ class CoveragePlanner(BasicNavigator):
 
     def _on_map(self, msg):
         self.map = msg
+
+    def wait_active(self, node):
+        client = self.create_client(GetState, f"{node}/get_state")
+        while rclpy.ok():
+            if client.wait_for_service(timeout_sec=1.0):
+                future = client.call_async(GetState.Request())
+                rclpy.spin_until_future_complete(self, future, timeout_sec=2.0)
+                if future.done() and future.result().current_state.label == "active":
+                    break
+            self.get_logger().info(f"Waiting for {node} to be active")
+            rclpy.spin_once(self, timeout_sec=1.0)
+        self.destroy_client(client)
 
     def _param(self, name):
         return self.get_parameter(name).value
@@ -144,16 +157,31 @@ class CoveragePlanner(BasicNavigator):
         return self.getResult() == TaskResult.SUCCEEDED
 
     def transit(self, goal):
-        """Global-planner path from the robot to goal, then follow it."""
-        x, y = self.robot_xy()
-        target = self.pose(goal[0], goal[1], math.atan2(goal[1] - y, goal[0] - x))
-        path = self.getPath(self.pose(x, y, 0.0), target, use_start=True)
-        return path is not None and len(path.poses) > 0 and self.drive(path)
+        """Global-planner path from the robot to goal, then follow it. If no path starts at the
+        robot (it ended a lane inside a wall's inflated core), back away or step forward and retry."""
+        for attempt in range(3):
+            x, y = self.robot_xy()
+            target = self.pose(goal[0], goal[1], math.atan2(goal[1] - y, goal[0] - x))
+            path = self.getPath(self.pose(x, y, 0.0), target, use_start=True)
+            if path is not None and len(path.poses) > 0:
+                return self.drive(path)
+            if attempt < 2:
+                self.unstick(attempt)
+        return False
+
+    def unstick(self, attempt):
+        task = self.backup(backup_dist=0.2, backup_speed=0.05) if attempt == 0 else self.driveOnHeading(0.2, 0.05)
+        if task:
+            while not self.isTaskComplete():
+                rclpy.spin_once(self, timeout_sec=0.1)
+        self.get_logger().info(f"Unstick ({'back up' if attempt == 0 else 'forward'}): {self.getResult()}")
 
     def run(self):
-        # AMCL gets the start pose from its parameters (see the launch file); "robot_localization" skips
-        # BasicNavigator's wait for /amcl_pose, which would publish a zero /initialpose meanwhile.
-        self.waitUntilNav2Active(localizer="robot_localization")
+        # AMCL gets the start pose from its parameters (see the launch file), so only the servers this
+        # node calls need to be active. BasicNavigator.waitUntilNav2Active waits for each lifecycle
+        # response without a timeout and hung for good when one was lost.
+        for server in ("controller_server", "planner_server"):
+            self.wait_active(server)
         while self.map is None:
             rclpy.spin_once(self, timeout_sec=0.2)
         info = self.map.info
