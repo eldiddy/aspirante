@@ -1,244 +1,101 @@
 #!/usr/bin/env python3
-import rospy
+"""ROS node: plan a coverage path on /map with coverage_core and drive it through move_base.
+
+Changes from the course version: unknown cells are not treated as free, the map origin and
+resolution come from the map message, the start is the robot pose in the map frame (TF), the robot
+moves between rooms along free space, straight runs are merged into single goals, and arrival
+is decided by move_base's result instead of comparing /odom with goals in the map frame.
+"""
+
+import os
+import sys
+
 import numpy as np
-import cv2
+import rospy
+import tf
 from actionlib import SimpleActionClient
-from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
-from nav_msgs.msg import OccupancyGrid, Odometry
-from geometry_msgs.msg import Pose, Quaternion
-from tf.transformations import quaternion_from_euler
 from actionlib_msgs.msg import GoalStatus
+from geometry_msgs.msg import Quaternion
+from move_base_msgs.msg import MoveBaseAction, MoveBaseGoal
+from nav_msgs.msg import OccupancyGrid
+from tf.transformations import quaternion_from_euler
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import coverage_core as cc  # noqa: E402
+
 
 class CoveragePathPlanner:
     def __init__(self):
-        rospy.init_node('coverage_path_planner')
-        
-        # Configuration parameters
-        self.THRESHOLD = 0.25
-        self.ORIGIN_X = 25
-        self.ORIGIN_Y = 25
-        self.GRID_RESOLUTION = 0.4
-        
-        # State variables
-        self.current_map = None
-        self.robot_pose = Pose()
-        self.map_received = False
-        self.odom_received = False 
-        
-        # Setup ROS components
-        self.map_sub = rospy.Subscriber('/map', OccupancyGrid, self.map_callback, queue_size=1, buff_size=2**24)
-        self.odom_sub = rospy.Subscriber('/odom', Odometry, self.odom_callback, queue_size=10)
-        self.move_base = SimpleActionClient('move_base', MoveBaseAction)
+        rospy.init_node("coverage_path_planner")
+        self.cell_size = rospy.get_param("~cell_size", 0.4)
+        self.robot_radius = rospy.get_param("~robot_radius", 0.2)
+        self.goal_timeout = rospy.get_param("~goal_timeout", 60.0)
+        self.attempts = rospy.get_param("~attempts", 3)
 
-        # Wait for map
-        while not rospy.is_shutdown() and self.current_map is None:
+        self.map = None
+        self.base_frame = rospy.get_param("~base_frame", "base_footprint")
+        self.tf = tf.TransformListener()
+        rospy.Subscriber("/map", OccupancyGrid, self.map_callback, queue_size=1, buff_size=2**24)
+        self.move_base = SimpleActionClient("move_base", MoveBaseAction)
+
+        while not rospy.is_shutdown() and self.map is None:
+            rospy.loginfo_throttle(5, "Waiting for /map")
             rospy.sleep(0.1)
-        
-        # Wait for move_base
+        self.tf.waitForTransform("map", self.base_frame, rospy.Time(0), rospy.Duration(30.0))
         self.move_base.wait_for_server()
+        self.run()
 
-        # Launch coverage planner
-        self.run_coverage_planner()
+    def run(self):
+        info = self.map.info
+        occupancy = np.array(self.map.data, dtype=int).reshape(info.height, info.width)
+        free = cc.coarse_free(occupancy, info.resolution, self.cell_size, self.robot_radius)
+        origin = (info.origin.position.x, info.origin.position.y)
+        (rx, ry, _), _ = self.tf.lookupTransform("map", self.base_frame, rospy.Time(0))
+        here = cc.world_to_cell((rx, ry), origin, self.cell_size)
+        start = cc.nearest_free(free, here)
+        path = cc.plan_coverage(free, start)
+        stats = cc.coverage_stats(free, start, path)
+        goals = cc.compress(path)
+        rospy.loginfo(
+            "Coverage plan: %d reachable cells of %d free, %d steps, %d goals",
+            stats["reachable_cells"],
+            stats["free_cells"],
+            stats["steps"],
+            len(goals),
+        )
 
-    
-    def run_coverage_planner(self):
-        """
-        Main execution flow with proper error handling
-        """
-        # Process map and plan path
-        reduced_map = self.process_map()
-        coverage_path = self.plan_path(reduced_map)
-
-        # Execute path
-        self.execute_path(coverage_path, reduced_map)
-        rospy.loginfo("Coverage complete!")
-    
-
-    def process_map(self):
-        """
-        Process occupancy grid into simplified map with error handling
-        """
-        resolution_ratio = self.GRID_RESOLUTION / self.current_map.info.resolution
-        grid_ratio = int(round(resolution_ratio))
-        
-        # Reshape and reduce resolution
-        original_height = self.current_map.info.height
-        original_width = self.current_map.info.width
-        original_data = np.array(self.current_map.data).reshape(original_height, original_width)
-        
-        # Create reduced map by checking blocks
-        reduced_map = np.zeros((original_height // grid_ratio, original_width // grid_ratio), dtype=np.int8)
-        
-        for i in range(0, original_height, grid_ratio):
-            for j in range(0, original_width, grid_ratio):
-                block = original_data[i:i+grid_ratio, j:j+grid_ratio]
-
-                # If any obstacle in the block
-                if np.any(block > 0): 
-                    reduced_map[i//grid_ratio, j//grid_ratio] = 1
-                    
-        return reduced_map
-
-
-    def plan_path(self, map_data):
-        """
-        Generate coverage path using BFS with weights
-        """
-        # Initialize grid
-        height, width = map_data.shape
-        grid = np.zeros((height, width), dtype=[('x', int),       ('y', int),
-                                                 ('weight', int), ('visited', bool)])
-        
-        # Initialize grid cells
-        for i in range(height):
-            for j in range(width):
-                grid[i,j] = (i, j, 0, bool(map_data[i,j]))
-        
-        # BFS from start position
-        start_x, start_y = self.ORIGIN_X, self.ORIGIN_Y
-        queue = [(start_x, start_y)]
-        grid[start_x, start_y]['weight'] = 1
-        
-        # Assign weights using BFS
-        while queue:
-            x, y = queue.pop(0)
-            for dx, dy in [(-1,0),(1,0),(0,-1),(0,1)]:
-                nx, ny = x + dx, y + dy
-                if 0 <= nx < height and 0 <= ny < width:
-                    if not grid[nx, ny]['visited'] and grid[nx, ny]['weight'] == 0:
-                        grid[nx, ny]['weight'] = grid[x, y]['weight'] + 1
-                        queue.append((nx, ny))
-        
-        # Generate coverage path
-        path = []
-        current = grid[start_x, start_y]
-        current['visited'] = True
-        path.append(current)
-        
-        while True:
-            # Find adjacent unvisited cell with max weight
-            next_cell = None
-            max_weight = -1
-            x, y = current['x'], current['y']
-            
-            for dx, dy in [(-1,0),(1,0),(0,-1),(0,1)]:
-                nx, ny = x + dx, y + dy
-                if 0 <= nx < height and 0 <= ny < width:
-                    if not grid[nx, ny]['visited'] and grid[nx, ny]['weight'] > max_weight:
-                        max_weight = grid[nx, ny]['weight']
-                        next_cell = grid[nx, ny]
-            
-            if next_cell is None:
-                # Find closest unvisited cell
-                min_dist = float('inf')
-                for i in range(height):
-                    for j in range(width):
-                        if not grid[i,j]['visited']:
-                            dist = np.hypot(i-current['x'], j-current['y'])
-                            if dist < min_dist:
-                                min_dist = dist
-                                next_cell = grid[i,j]
-                if next_cell is None:
-                    break  # All cells visited
-            
-            next_cell['visited'] = True
-            path.append(next_cell)
-            current = next_cell
-        
-        rospy.loginfo(f"Generated path with {len(path)} waypoints")
-        return path
-    
-
-    def execute_path(self, path, map_data):
-        """
-        Execute the planned path with navigation
-        """
-        for i, waypoint in enumerate(path):
+        reached = 0
+        for i, cell in enumerate(goals[1:], 1):
             if rospy.is_shutdown():
-                break
+                return
+            x, y = cc.cell_to_world(cell, origin, self.cell_size)
+            px, py = cc.cell_to_world(goals[i - 1], origin, self.cell_size)
+            if any(self.navigate(x, y, np.arctan2(y - py, x - px)) for _ in range(self.attempts)):
+                reached += 1
+            else:
+                rospy.logwarn("Skipping goal %d/%d at (%.2f, %.2f)", i, len(goals) - 1, x, y)
+        rospy.loginfo("Coverage finished: %d of %d goals reached", reached, len(goals) - 1)
 
-            # Create navigation goal
-            goal = self.create_nav_goal(waypoint)
-            rospy.loginfo(f"Navigating to [{waypoint['x']},{waypoint['y']}] at ({goal.target_pose.pose.position.x:.2f},{goal.target_pose.pose.position.y:.2f})")
-            
-            # Reaching waypoint with retries
-            for attempt in range(3):
-                if self.navigate_to_goal(goal):
-                    break
-
-    
-    def create_nav_goal(self, waypoint):
-        """
-        Create a navigation goal with proper orientation
-        """
+    def navigate(self, x, y, yaw):
         goal = MoveBaseGoal()
         goal.target_pose.header.frame_id = "map"
         goal.target_pose.header.stamp = rospy.Time.now()
-        
-        # Convert grid to world coordinates
-        goal.target_pose.pose.position.x = (waypoint['y'] - self.ORIGIN_Y) * self.GRID_RESOLUTION
-        goal.target_pose.pose.position.y = (waypoint['x'] - self.ORIGIN_X) * self.GRID_RESOLUTION
-        
-        # Calculate orientation towards goal
-        dx = goal.target_pose.pose.position.x - self.robot_pose.position.x
-        dy = goal.target_pose.pose.position.y - self.robot_pose.position.y
-        yaw = np.arctan2(dy, dx)
-        q = quaternion_from_euler(0, 0, yaw)
-        goal.target_pose.pose.orientation = Quaternion(*q)
-        
-        return goal
-    
-
-    def navigate_to_goal(self, goal):
-        """
-        Execute navigation to a single waypoint
-        """
+        goal.target_pose.pose.position.x = x
+        goal.target_pose.pose.position.y = y
+        goal.target_pose.pose.orientation = Quaternion(*quaternion_from_euler(0, 0, yaw))
         self.move_base.send_goal(goal)
-        start_time = rospy.Time.now()
-        
-        while not rospy.is_shutdown():
-            # Check if reached
-            distance = np.hypot(
-                self.robot_pose.position.x - goal.target_pose.pose.position.x,
-                self.robot_pose.position.y - goal.target_pose.pose.position.y)
-            
-            if distance < self.THRESHOLD:
-                rospy.loginfo("Waypoint reached")
-                return True
-            
-            # Check timeout
-            if (rospy.Time.now() - start_time).to_sec() > 30.0:
-                rospy.logwarn("Navigation timeout")
-                self.move_base.cancel_goal()
-                return False
-            
-            # Check for failures
-            state = self.move_base.get_state()
-            if state in [GoalStatus.ABORTED, GoalStatus.REJECTED, GoalStatus.PREEMPTED]:
-                rospy.logwarn(f"Navigation failed with state {GoalStatus.to_string(state)}")
-                return False
-            
-            rospy.sleep(0.1)
-        
-        return False
-    
+        if not self.move_base.wait_for_result(rospy.Duration(self.goal_timeout)):
+            self.move_base.cancel_goal()
+            rospy.logwarn("Goal timed out after %.0f s", self.goal_timeout)
+            return False
+        return self.move_base.get_state() == GoalStatus.SUCCEEDED
 
     def map_callback(self, msg):
-        self.current_map = msg
-        self.map_received = True
-        rospy.loginfo_once("Received first map")
-    
-
-    def odom_callback(self, msg):
-        self.robot_pose = msg.pose.pose
-        self.odom_received = True
+        self.map = msg
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     try:
         CoveragePathPlanner()
-        rospy.spin()
     except rospy.ROSInterruptException:
-        rospy.loginfo("Navigation stopped")
-    except Exception as e:
-        rospy.logerr(f"Fatal error: {str(e)}")
+        pass
