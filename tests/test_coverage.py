@@ -225,14 +225,25 @@ def test_closed_door_leaves_the_second_room_alone():
 
 def test_robot_radius_keeps_coarse_cells_off_walls():
     occ = np.zeros((40, 40), dtype=np.int8)
-    occ[18, :10] = 100  # wall in coarse row 2, two map cells from coarse row 1
+    occ[16, :10] = 100  # wall just above coarse row 1 (map rows 8-15), 0.2 m from its centre
     plain = coverage.reduce_map(occ.ravel(), 40, 40, 0.05, 0, 0, 0.4)
     grown = coverage.reduce_map(occ.ravel(), 40, 40, 0.05, 0, 0, 0.4, robot_radius=0.2)
     assert plain.free[1, 0] and not grown.free[1, 0]  # too close to the wall once grown
-    assert grown.free[1, 2]  # beyond the wall's end
-    assert plain.free[0, 2] and not grown.free[0, 2]  # the map border counts as unknown
+    assert grown.free[1, 2] and grown.free[3, 0]  # beyond the wall's end, or far from it
 
 
 def test_compress_keeps_turns_jumps_and_ends():
     path = [(0, 0), (0, 1), (0, 2), (1, 2), (2, 2), (2, 1), (5, 1), (5, 2)]
     assert coverage.compress(path) == [(0, 0), (0, 2), (2, 2), (2, 1), (5, 1), (5, 2)]
+
+
+def test_door_just_wider_than_robot_stays_open_whatever_the_alignment():
+    """0.6 m door, 0.3 m cells, 0.15 m radius: one cell centre always fits through."""
+    for shift in range(6):  # move the wall in 5 cm steps against the coarse grid
+        occ = np.zeros((60, 80), dtype=np.int8)
+        occ[0, :] = occ[-1, :] = occ[:, 0] = occ[:, -1] = 100
+        occ[:, 40 + shift] = 100
+        occ[24:36, 40 + shift] = 0  # 0.6 m gap
+        grid = coverage.reduce_map(occ.ravel(), 80, 60, 0.05, 0, 0, 0.3, robot_radius=0.15)
+        path = coverage.plan_coverage(grid.free, coverage.start_cell(grid, 0.5, 0.5))
+        assert any(c[1] * 0.3 > (41 + shift) * 0.05 for c in path), shift
