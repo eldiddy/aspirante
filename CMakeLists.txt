@@ -16,6 +16,9 @@ find_package(catkin REQUIRED COMPONENTS
   move_base_msgs
 )
 
+# Python package src/aspirante (ROS-free planner core), see setup.py
+catkin_python_setup()
+
 catkin_package()
 
 ###########
