@@ -26,9 +26,7 @@ Estos comandos no se verificaron en un entorno ROS. En el [README en inglés](RE
 - **Habitación rectangular:** al reducir el tamaño de celda de la grilla se logró una cobertura completa y ordenada (Fig. 6, §5.2 y §6.1).
 - **Dos ambientes:** la cobertura quedó incompleta. Algunas metas cayeron sobre la pared divisoria y la grilla no representó bien la conexión entre las habitaciones (Figs. 7 y 8, §6.2).
 
-## Versión 2
-
-Después del curso reescribí la búsqueda en [`scripts/coverage_core.py`](scripts/coverage_core.py), sin dependencias de ROS. Trata el espacio desconocido como bloqueado, planifica solo las celdas alcanzables desde el robot y, cuando el barrido se encierra, va a la celda pendiente más cercana por un camino a través del espacio libre, de modo que cruza la puerta en lugar de saltar la pared. En los dos mapas guardados, el plan original tiene más de 2.000 celdas en espacio desconocido y entre 8 y 11 saltos entre celdas no adyacentes; la versión 2 no tiene ninguno y cubre todas las celdas alcanzables (`scripts/simulate_coverage.py`). **Falta probarla en Gazebo:** el nodo ROS solo se revisó sintácticamente.
+Después de la entrega corregí varios errores del planificador (celdas desconocidas tratadas como libres, origen fijo, saltos en línea recta y pose leída desde `/odom`). Los resultados del informe corresponden al código original. Las correcciones tienen pruebas offline (`pytest -q tests`), pero no se han probado en ROS ni en Gazebo. El detalle está en la sección [Fixed after submission](README.md#fixed-after-submission) del README en inglés.
 
 En el README en inglés están las limitaciones, los problemas conocidos del código, el trabajo futuro y los créditos (curso, profesores y archivos TurtleBot3 de ROBOTIS bajo Apache-2.0).
 

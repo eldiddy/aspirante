@@ -33,6 +33,8 @@ coarse occupancy grid (block reduction)  →  BFS weights  →  greedy coverage 
 waypoints → move_base action goals (global planner + DWA local planner) → /cmd_vel
 ```
 
+Steps 3–5 below describe the planner as submitted, which produced the results in this README. Some details changed afterwards; see [Fixed after submission](#fixed-after-submission).
+
 1. **Mapping (§4.1).** In a separate run beforehand, GMapping built an `OccupancyGrid` from `/scan` and odometry. The result was saved as `map/aspirante_test{1,2}.{pgm,yaml}` (0.05 m/cell, origin at (-10, -10) m).
 2. **Localization and navigation (§4.2).** `map_server` serves the saved map. AMCL (the stock `turtlebot3_navigation/amcl.launch`) estimates the pose. `move_base` uses a global costmap and planner, and its local planner is `dwa_local_planner/DWAPlannerROS`.
 3. **Grid reduction (§4.3.2, `process_map`).** The map is downsampled to cells of `GRID_RESOLUTION = 0.4` m. A coarse cell counts as occupied if any original cell in its block has a value above 0.
@@ -58,7 +60,7 @@ flowchart LR
   MS -- /map --> CPP[coverage_path_planning_test.py]
   MS -- /map --> MB[move_base<br/>global planner + DWA]
   AMCL -- TF map→odom --> MB
-  GZ -- /odom --> CPP
+  AMCL -- /amcl_pose --> CPP
   CPP -- MoveBase action goals --> MB
   MB -- /cmd_vel --> GZ
   GZ -- /odom --> VIS[rviz_path_visualizer]
@@ -67,7 +69,7 @@ flowchart LR
 
 | Component | Source | Role |
 |---|---|---|
-| `coverage_path_planning_test` | [`scripts/coverage_path_planning_test.py`](scripts/coverage_path_planning_test.py) | Coverage planner (Python, `rospy`): map reduction, BFS weighting, path ordering and goal dispatch to `move_base` |
+| `coverage_path_planning_test` | [`scripts/coverage_path_planning_test.py`](scripts/coverage_path_planning_test.py) | Coverage planner node (Python, `rospy`): reads `/map` and `/amcl_pose`, plans with [`src/aspirante/coverage.py`](src/aspirante/coverage.py) (map reduction, BFS weighting, path ordering; no ROS imports) and sends the goals to `move_base` |
 | `rviz_path_visualizer` | [`src/rviz_path_visualizer.cpp`](src/rviz_path_visualizer.cpp) | C++ node: builds a `LINE_STRIP` marker from `/odom` positions so RViz draws the path the robot drove |
 | `move_base` | [`param/*.yaml`](param/) | Costmaps, DWA and `move_base` parameters |
 | `amcl` | `turtlebot3_navigation/launch/amcl.launch` | Localization with the default TurtleBot3 parameters |
@@ -78,16 +80,17 @@ Repository layout:
 
 ```
 launch/   aspirante_test.launch, aspirante_test2.launch, aspirante_gmapping.launch
-scripts/  coverage_path_planning_test.py
-src/      rviz_path_visualizer.cpp
+scripts/  coverage_path_planning_test.py (ROS node)
+src/      rviz_path_visualizer.cpp, aspirante/coverage.py (planner core, installed via setup.py)
+tests/    offline pytest tests of the planner core (no ROS needed)
 param/    move_base, costmap, DWA (and unused base_local_planner) parameters
 map/      saved GMapping maps (.pgm/.yaml) for both test worlds
 worlds/   Gazebo worlds (two test rooms + house world used for mapping)
 urdf/, meshes/  TurtleBot3 model files (ROBOTIS, see Credits)
 rviz/     RViz configuration
-docs/media/     figures from the report and the version 2 comparison
-test/           planner tests (pytest, no ROS needed)
+docs/media/     figures taken from the report
 ```
+
 
 ## Build and run
 
@@ -95,16 +98,16 @@ test/           planner tests (pytest, no ROS needed)
 
 ### Dependencies
 
-The launch files use these packages, but `package.xml` does not declare all of them, so `rosdep` may miss some:
+`package.xml` declares the packages the launch files use, so `rosdep` should find them:
 
-`gazebo_ros`, `turtlebot3_description`, `turtlebot3_navigation`, `turtlebot3_gazebo` (only for the RViz config of the GMapping launch), `slam_gmapping`, `map_server`, `amcl`, `move_base`, `dwa_local_planner`, `robot_state_publisher`, `tf`, `xacro`, `rviz`, plus `python3-numpy` and `python3-opencv` (the script imports `cv2`).
+`gazebo_ros`, `turtlebot3_description`, `turtlebot3_navigation`, `turtlebot3_gazebo` (only for the RViz config of the GMapping launch), `gmapping` (from `slam_gmapping`), `map_server`, `amcl`, `move_base`, `dwa_local_planner`, `robot_state_publisher`, `tf`, `xacro`, `rviz`, plus `python3-numpy`.
 
 On Noetic these are normally available as Debian packages, for example:
 
 ```bash
 sudo apt install ros-noetic-turtlebot3 ros-noetic-turtlebot3-simulations \
   ros-noetic-gazebo-ros-pkgs ros-noetic-slam-gmapping ros-noetic-navigation \
-  python3-numpy python3-opencv
+  python3-numpy
 ```
 
 ### Build
@@ -128,11 +131,22 @@ roslaunch aspirante aspirante_test.launch
 roslaunch aspirante aspirante_test2.launch
 ```
 
-Gazebo, `map_server`, AMCL, `move_base`, the coverage planner, the path visualizer and RViz all start together. The planner waits for `/map` and for the `move_base` action server, and then sends goals one at a time.
+Gazebo, `map_server`, AMCL, `move_base`, the coverage planner, the path visualizer and RViz all start together. The planner waits for `/map`, for the `move_base` action server and (up to 5 s) for a first `/amcl_pose`, and then sends goals one at a time.
 
 - The `model` argument defaults to `waffle`. In the current repository, that is the only URDF whose includes resolve against public packages: `turtlebot3_burger.urdf.xacro` references `el5206_description` and `turtlebot3_waffle_pi.urdf.xacro` references `cleaner_bot`, and neither package is included.
 - The Gazebo GUI is always on: `gui` and `headless` are hard-coded inside the `empty_world.launch` include, so passing those arguments has no effect.
 - `open_rviz:=false` disables RViz.
+
+### Offline tests (no ROS)
+
+The planner core has no ROS imports, so its tests run with plain Python. GitHub Actions runs them on every push ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
+
+```bash
+python3 -m pip install numpy pillow pyyaml pytest
+pytest -q tests
+```
+
+The tests load `map/aspirante_test{1,2}` the way `map_server` does (trinary thresholds from the `.yaml`) and also cover small synthetic maps.
 
 ### Re-create a map (optional)
 
@@ -146,7 +160,7 @@ rosrun map_server map_saver -f <map_name>
 
 ## Results
 
-All results are qualitative and come from the report: screenshots of the robot's path in RViz. The report gives no quantitative coverage metrics.
+All results are qualitative and come from the report: screenshots of the robot's path in RViz. The report gives no quantitative coverage metrics. They were obtained with the code as submitted, not with the fixes described in [Fixed after submission](#fixed-after-submission).
 
 - **GMapping (§5.1, Fig. 1).** Mapping was validated in a house-like world. That map was not used in the coverage tests. Two separate worlds were built and mapped for those tests (Fig. 2).
 - **Rectangular room (§5.2, §6.1, Figs. 3–6).**
@@ -166,52 +180,6 @@ All results are qualitative and come from the report: screenshots of the robot's
 
 The report (Table 1) lists the key `move_base` parameters as `max_vel_x = 0.26 m/s`, `xy_goal_tolerance = 0.05 m` and `inflation_radius = 0.5 m`. In the committed `param/dwa_local_planner_params.yaml`, `xy_goal_tolerance` is set to `0.1`, with a comment noting the original value of 0.05.
 
-## Version 2: reaching the second room
-
-After the course I rewrote the planner so that the two-room case works at least at the planning
-level. The search logic now lives in [`scripts/coverage_core.py`](scripts/coverage_core.py), with no ROS
-dependency, and the node in `scripts/coverage_path_planning_test.py` only feeds it the map and the
-robot pose and sends the goals.
-
-- **Free space means known and safe.** A 0.4 m cell is free only if the robot, centred on it with
-  a 0.2 m radius, touches no wall and **no unknown space**. Goals can no longer fall outside the map
-  or on a wall.
-- **Only reachable cells are planned.** A breadth-first search from the robot's cell keeps the
-  cells it can actually reach; a room behind a closed door is reported, not jumped into.
-- **Moving between rooms follows free space.** When the sweep gets boxed in, the robot goes to the
-  nearest unvisited cell along a shortest path through free cells, so it goes through the door
-  instead of heading for the closest cell across a wall. Every step of the plan moves to a
-  neighbouring cell.
-- **Fewer, longer goals.** Straight runs are merged into one `move_base` goal.
-- **ROS fixes.** The map origin and resolution come from `/map`, the start pose comes from TF in the
-  `map` frame, and a goal counts as reached when `move_base` reports success.
-
-`python3 scripts/simulate_coverage.py --figure docs/media/coverage_comparison.png` plans on the two
-saved maps with both planners and checks where every cell of the plan falls. It does not simulate
-the robot's motion:
-
-| Map | Planner | Cells in plan | In unknown space | Jumps between non-adjacent cells | Reachable cells covered |
-|---|---|---:|---:|---:|---:|
-| One room (`aspirante_test1`) | original | 2,218 | 2,050 | 11 | 100% |
-| One room (`aspirante_test1`) | version 2 | 171 | 0 | 0 | 100% |
-| Two rooms (`aspirante_test2`) | original | 2,225 | 2,018 | 8 | 100% |
-| Two rooms (`aspirante_test2`) | version 2 | 196 | 0 | 0 | 100% |
-
-The original plan does visit every room cell, but about nine in ten of its cells lie in unknown space
-outside the walls and several steps jump across walls, which matches the stalls described in the
-report. Version 2 needs 60 and 73 navigation goals on the two maps. The figure crops away the
-original plan's excursions outside the map:
-
-<p align="center">
-  <img src="docs/media/coverage_comparison.png" width="760"
-       alt="Coverage plans of the original planner and version 2 on both maps">
-</p>
-
-**Not yet verified in Gazebo.** These numbers describe the plans. The ROS node with version 2 has
-only been checked for syntax here, because this machine has no ROS 1 installation; a run in both
-test worlds is the next step. `pytest test/` runs the planner tests (two rooms through a door,
-closed door, unknown space, robot radius, goal compression).
-
 ## Limitations
 
 ### From the report (§6, §7)
@@ -225,14 +193,36 @@ closed door, unknown space, robot radius, goal compression).
 ### Known issues in the current code
 
 These come from my own review of the code after submission. They are not covered in the report.
-Version 2 (see above) fixes the first two and the planner side of the third; the visualizer still
-reads `/odom`.
 
-- `process_map` marks a coarse cell as occupied only when a cell's value is `> 0`. **Unknown cells (`-1`) therefore count as free**, so the planner can generate waypoints outside the mapped area, beyond the walls.
-- The start cell (`ORIGIN_X/Y = 25`) and the grid-to-world conversion are hard-coded for these maps' origin of (-10, -10) m and a cell size of 0.4 m. The code ignores `map.info.origin`.
-- Both the planner and the visualizer read the robot pose from `/odom` (odometry frame), while goals and the marker use the `map` frame. Any AMCL correction shows up as an offset. Section 2.3.3 of the report says the planner uses `/amcl_pose`, but the code subscribes to `/odom`.
+- The path visualizer still reads the robot pose from `/odom` (odometry frame) while its marker uses the `map` frame, so any AMCL correction shows up as an offset in the drawn path.
 - The test launch files add a static `base_footprint → base_scan` transform. `robot_state_publisher` also publishes `base_scan` (under `base_link`), so `base_scan` ends up with two parents in the TF tree.
-- `package.xml` does not declare several runtime dependencies (listed above), and `visualization_msgs` and `geometry_msgs` are missing from `find_package`. `cv2` is imported but never used.
+
+### Fixed after submission
+
+These bugs were found in the same review and fixed after submission. The results above and in the report come from the code **before** these fixes. The fixed planner is covered by the offline tests in [`tests/test_coverage.py`](tests/test_coverage.py), but **it has not been run in ROS or Gazebo**.
+
+- **Unknown cells counted as free.** `process_map` treated unknown cells (`-1`) as free, so the planner generated waypoints outside the mapped area, beyond the walls. A coarse cell is now free only if every map cell in its block is known and free. Tests: `test_unknown_cells_are_not_traversable`, `test_map_waypoints_only_on_known_free_map_cells`, `test_map_waypoints_inside_walls`.
+- **Hard-coded map geometry.** The start cell (`ORIGIN_X/Y = 25`) and the grid-to-world conversion assumed these maps' origin of (-10, -10) m. Origin and resolution now come from `map.info`. The start cell comes from the robot pose, or from world (0, 0) if there is no pose yet, and moves to the nearest free cell if it is blocked. Goals are now the centres of the coarse cells instead of their corners. Maps whose size is not a multiple of the reduction factor are padded with non-traversable cells; before, an obstacle in the last partial block raised `IndexError`. Tests: `test_map_grid_geometry_comes_from_map_info`, `test_start_on_obstacle_uses_nearest_free_cell`, `test_start_from_world_pose_on_obstacle`, `test_map_size_not_multiple_of_factor_is_padded`, `test_cell_world_round_trip`.
+- **Jumps by straight-line distance.** When the robot had no unvisited neighbour left, the planner jumped to the nearest unvisited cell in a straight line, which could be behind a wall or unreachable. It now jumps to the nearest unvisited cell by BFS distance over free cells and stops when no reachable cell is left. Tests: `test_jump_goes_to_nearest_cell_by_path_not_straight_line`, `test_jumps_are_to_nearest_reachable_unvisited_cell`, `test_unreachable_region_is_not_visited`.
+- **Pose in the wrong frame.** The planner read the pose from `/odom` (odometry frame) while sending goals in the `map` frame. It now subscribes to `/amcl_pose` (map frame), as section 2.3.3 of the report describes. I chose `/amcl_pose` over a TF lookup of `map → base_footprint` because it needs no extra listener. AMCL publishes only after a filter update, so the pose can lag. For that reason a goal that `move_base` reports as `SUCCEEDED` now also counts as reached. This change cannot be tested offline.
+- **Packaging.** The unused `cv2` import and the `opencv2`/`cv_bridge` dependencies were removed. `package.xml` now declares the runtime dependencies of the launch files and `python3-numpy`. The duplicated `catkin REQUIRED` in `find_package` was removed, and `geometry_msgs` and `visualization_msgs` were added. The package has not been built with catkin after these changes.
+
+Effect on the saved maps, computed offline: the submitted `process_map`/`plan_path` (run unchanged with ROS stubbed out, committed parameters: 0.4 m cells, start cell (25, 25)) compared with the fixed planner, both starting at world (0, 0):
+
+| Map | Submitted: waypoints | Submitted: waypoints on free cells reachable from the start | Fixed: waypoints (= all free cells reachable from the start) |
+|---|---|---|---|
+| `aspirante_test1` (one room) | 2218 | 168 | 168 |
+| `aspirante_test2` (two rooms) | 2225 | 207 | 207 |
+
+With the submitted code the remaining waypoints (2050 and 2018) fall in unknown space outside the walls. In both maps the path leaves the walled area through a straight-line jump: in `aspirante_test1` after all 168 room cells, in `aspirante_test2` already at the 67th waypoint, after only 66 of the 207 reachable cells.
+
+- **Goals too close to walls, one goal per cell.** Obstacles and unknown space are now grown by the robot radius (`~robot_radius`, 0.2 m) before the map is reduced, so every goal is a pose the robot can occupy, and straight runs of cells are merged into one goal (`compress`). On the saved maps this gives 159 and 161 cells, sent as 45 and 46 goals. Tests: `test_two_rooms_through_a_door_are_both_covered`, `test_closed_door_leaves_the_second_room_alone`, `test_robot_radius_keeps_coarse_cells_off_walls`, `test_compress_keeps_turns_jumps_and_ends`.
+
+[`tools/compare_planners.py`](tools/compare_planners.py) draws both plans on the saved maps (the original plan's excursions outside the walls are cropped):
+
+<p align="center">
+  <img src="docs/media/coverage_comparison.png" width="760" alt="Submitted and fixed coverage plans on both saved maps">
+</p>
 
 ## Future work (§7.1)
 
