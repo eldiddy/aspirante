@@ -199,3 +199,40 @@ def test_unreachable_region_is_not_visited():
     ])
     path = coverage.plan_coverage(free, (0, 0))
     assert sorted(path) == [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)]
+
+
+def two_rooms(door=True):
+    """Two 6x6 rooms side by side, separated by a wall with a 2-cell door."""
+    free = np.zeros((8, 15), bool)
+    free[1:7, 1:7] = True
+    free[1:7, 8:14] = True
+    if door:
+        free[3:5, 7] = True
+    return free
+
+
+def test_two_rooms_through_a_door_are_both_covered():
+    free = two_rooms()
+    path = coverage.plan_coverage(free, (1, 1))
+    assert set(path) == {tuple(c) for c in np.argwhere(free)}
+
+
+def test_closed_door_leaves_the_second_room_alone():
+    free = two_rooms(door=False)
+    path = coverage.plan_coverage(free, (1, 1))
+    assert all(c[1] < 7 for c in path) and len(path) == 36
+
+
+def test_robot_radius_keeps_coarse_cells_off_walls():
+    occ = np.zeros((40, 40), dtype=np.int8)
+    occ[18, :10] = 100  # wall in coarse row 2, two map cells from coarse row 1
+    plain = coverage.reduce_map(occ.ravel(), 40, 40, 0.05, 0, 0, 0.4)
+    grown = coverage.reduce_map(occ.ravel(), 40, 40, 0.05, 0, 0, 0.4, robot_radius=0.2)
+    assert plain.free[1, 0] and not grown.free[1, 0]  # too close to the wall once grown
+    assert grown.free[1, 2]  # beyond the wall's end
+    assert plain.free[0, 2] and not grown.free[0, 2]  # the map border counts as unknown
+
+
+def test_compress_keeps_turns_jumps_and_ends():
+    path = [(0, 0), (0, 1), (0, 2), (1, 2), (2, 2), (2, 1), (5, 1), (5, 2)]
+    assert coverage.compress(path) == [(0, 0), (0, 2), (2, 2), (2, 1), (5, 1), (5, 2)]

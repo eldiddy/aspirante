@@ -67,8 +67,21 @@ class CoarseGrid(object):
         return row, col
 
 
+def _dilate(mask, radius):
+    """Square dilation of a bool mask by ``radius`` cells (numpy only)."""
+    if radius <= 0:
+        return mask
+    out = mask.copy()
+    padded = np.pad(mask, radius, mode="constant", constant_values=True)
+    h, w = mask.shape
+    for dr in range(-radius, radius + 1):
+        for dc in range(-radius, radius + 1):
+            out |= padded[radius + dr:radius + dr + h, radius + dc:radius + dc + w]
+    return out
+
+
 def reduce_map(data, width, height, resolution, origin_x, origin_y,
-               cell_size, occupied_thresh=1):
+               cell_size, occupied_thresh=1, robot_radius=0.0):
     """Reduce an OccupancyGrid to a ``CoarseGrid``.
 
     A map cell is free when its value is known and below ``occupied_thresh``
@@ -77,12 +90,17 @@ def reduce_map(data, width, height, resolution, origin_x, origin_y,
     when all of its map cells are free. If width or height is not a multiple of
     the reduction factor, the last row/column of coarse cells is padded with
     non-traversable cells.
+
+    With ``robot_radius`` > 0, obstacles and unknown cells are first grown by
+    that radius, so a free coarse cell is one the robot can occupy without
+    touching a wall (move_base and Nav2 reject goals inside the inflated core).
     """
     if resolution <= 0 or cell_size <= 0:
         raise ValueError("resolution and cell_size must be positive")
     factor = max(1, int(round(cell_size / resolution)))
     grid = np.asarray(data, dtype=np.int16).reshape(height, width)
     fine_free = (grid >= 0) & (grid < occupied_thresh)
+    fine_free = ~_dilate(~fine_free, int(np.ceil(robot_radius / resolution)))
 
     rows = -(-height // factor)
     cols = -(-width // factor)
@@ -178,3 +196,18 @@ def plan_coverage(free, start):
         path.append(next_cell)
         current = next_cell
     return path
+
+
+def compress(path):
+    """Drop the cells in the middle of straight runs of adjacent cells, keeping
+    both ends and every turn or jump, so a lane becomes a single goal."""
+    if len(path) < 3:
+        return list(path)
+    keep = [path[0]]
+    for prev, cell, nxt in zip(path, path[1:], path[2:]):
+        step_in = (cell[0] - prev[0], cell[1] - prev[1])
+        step_out = (nxt[0] - cell[0], nxt[1] - cell[1])
+        if step_in != step_out or abs(step_in[0]) + abs(step_in[1]) != 1:
+            keep.append(cell)
+    keep.append(path[-1])
+    return keep
