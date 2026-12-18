@@ -91,7 +91,6 @@ rviz/     RViz configuration
 docs/media/     figures taken from the report
 ```
 
-The `.stl` files at the repository root are not used by any launch or URDF file, and the report does not mention them.
 
 ## Build and run
 
@@ -216,6 +215,14 @@ Effect on the saved maps, computed offline: the submitted `process_map`/`plan_pa
 | `aspirante_test2` (two rooms) | 2225 | 207 | 207 |
 
 With the submitted code the remaining waypoints (2050 and 2018) fall in unknown space outside the walls. In both maps the path leaves the walled area through a straight-line jump: in `aspirante_test1` after all 168 room cells, in `aspirante_test2` already at the 67th waypoint, after only 66 of the 207 reachable cells.
+
+- **Goals too close to walls, one goal per cell.** Obstacles and unknown space are now grown by the robot radius (`~robot_radius`, 0.2 m) before the map is reduced, so every goal is a pose the robot can occupy, and straight runs of cells are merged into one goal (`compress`). On the saved maps this gives 159 and 161 cells, sent as 45 and 46 goals. Tests: `test_two_rooms_through_a_door_are_both_covered`, `test_closed_door_leaves_the_second_room_alone`, `test_robot_radius_keeps_coarse_cells_off_walls`, `test_compress_keeps_turns_jumps_and_ends`.
+
+[`tools/compare_planners.py`](tools/compare_planners.py) draws both plans on the saved maps (the original plan's excursions outside the walls are cropped):
+
+<p align="center">
+  <img src="docs/media/coverage_comparison.png" width="760" alt="Submitted and fixed coverage plans on both saved maps">
+</p>
 
 ## Future work (§7.1)
 
