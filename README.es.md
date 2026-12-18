@@ -12,12 +12,12 @@ Una corrida por casa (`ros2 launch aspirante coverage_sim.launch.py house:=<casa
 
 | Casa | Piso libre | Piso alcanzable | **Cobertura del piso alcanzable** | Cobertura del piso libre | Tiempo simulado | Recorrido |
 |---|--:|--:|--:|--:|--:|--:|
-| Estudio | 22,8 m² | 18,8 m² | **85,3%** | 73,5% | 15 min | 112 m |
-| Dos piezas, una puerta | 26,8 m² | 21,7 m² | **86,3%** | 74,4% | 16 min | 134 m |
-| Departamento, pasillo + 4 piezas | 51,2 m² | 39,6 m² | **77,9%** | 64,6% | 35 min | 278 m |
+| Estudio | 22,8 m² | 18,8 m² | **85,3%** | 73,6% | 14 min | 111 m |
+| Dos piezas, una puerta | 26,8 m² | 21,7 m² | **87,3%** | 73,7% | 16 min | 138 m |
+| Departamento, pasillo + 4 piezas | 51,2 m² | 39,6 m² | **78,1%** | 63,6% | 30 min | 187 m |
 | Casa familiar, pasillo + 7 piezas | 93,4 m² | 70,4 m² | **80,6%** | 63,3% | 52 min | 408 m |
 
-La casa familiar necesitó una segunda corrida: en la primera AMCL se perdió entre los muebles y el robot barrió el 48,6% del piso alcanzable; con 180 haces láser y actualizaciones más frecuentes (ya en `config/nav2_params.yaml`) se mantuvo localizado. Las otras tres casas se corrieron antes de ese cambio. Algunos carriles fallan (Nav2 deja de avanzar, sobre todo junto a paredes o muebles): en el departamento fallaron 119 de 224; los conteos están en el README en inglés.
+Las cuatro corridas usan la configuración de esta rama. La casa familiar la necesitó: con la configuración anterior de AMCL (60 haces láser) el robot se perdió entre los muebles y barrió el 48,6% del piso alcanzable; con 180 haces y actualizaciones más frecuentes se mantuvo localizado. El mismo cambio redujo a la mitad los carriles fallidos del departamento (de 119 a 59 de 224). Algunos carriles fallan (Nav2 deja de avanzar, sobre todo junto a paredes o muebles): los conteos están en el README en inglés.
 
 *Piso alcanzable*: piso libre que un cepillo de 0,30 m alcanza con el centro del robot a 0,20 m o más de paredes y muebles, en la parte de la casa conectada con el inicio.
 

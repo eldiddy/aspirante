@@ -27,16 +27,16 @@ estimated by hand.
 
 | House | Free floor | Reachable floor | **Coverage of reachable floor** | Coverage of all free floor | Simulated time | Path | Lanes (failed) |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| Studio | 22.8 m² | 18.8 m² | **85.3%** | 73.5% | 15 min | 112 m | 78 (23) |
-| Two rooms, one door | 26.8 m² | 21.7 m² | **86.3%** | 74.4% | 16 min | 134 m | 77 (22) |
-| Apartment, corridor + 4 rooms | 51.2 m² | 39.6 m² | **77.9%** | 64.6% | 35 min | 278 m | 224 (119) |
+| Studio | 22.8 m² | 18.8 m² | **85.3%** | 73.6% | 14 min | 111 m | 78 (20) |
+| Two rooms, one door | 26.8 m² | 21.7 m² | **87.3%** | 73.7% | 16 min | 138 m | 77 (20) |
+| Apartment, corridor + 4 rooms | 51.2 m² | 39.6 m² | **78.1%** | 63.6% | 30 min | 187 m | 224 (59) |
 | Family house, hallway + 7 rooms | 93.4 m² | 70.4 m² | **80.6%** | 63.3% | 52 min | 408 m | 333 (126) |
 
-Lanes in brackets are lanes Nav2 gave up on (see [Limitations](#limitations)). The family house
-needed a second run: in the first, AMCL lost track among the furniture and the robot swept 48.6%
-of the reachable floor; with 180 laser beams and more frequent updates (now in
-`config/nav2_params.yaml`) it stayed localized. The other three houses were run before that AMCL
-change.
+Lanes in brackets are lanes Nav2 gave up on (see [Limitations](#limitations)). All four runs use the
+configuration in this branch. The family house needed it: with the earlier AMCL settings (60
+laser beams) AMCL lost track among the furniture and the robot swept 48.6% of the reachable floor;
+with 180 beams and more frequent updates it stayed localized. The same change halved the failed
+lanes in the apartment (119 to 59 of 224) at about the same coverage (77.9% to 78.1%).
 
 - **Swept floor**: the floor under a 0.30 m wide brush centred on the robot, painted at 10 Hz
   from the localized pose (map → base_footprint).
@@ -186,14 +186,14 @@ docs/media/      figures and videos
 
 - The houses are known in advance: the robot localizes on the generated map with AMCL and does
   not map the house itself. The ROS 1 project's GMapping step is not part of this branch.
-- Some lanes fail (Nav2 reports no progress, mostly at lane ends next to a wall or furniture);
-  the planner moves on, and the edge pass covers part of what they missed. In the apartment 119
-  of 224 lanes failed; the counts are in the results table and in each run's log line
-  `Coverage run finished`. When a transit cannot start because the robot sits inside a wall's
-  inflated zone, the planner backs up or steps forward and retries; Nav2's own back-up behaviour
-  can refuse when the footprint already touches the obstacle.
-- One run per house. Nav2 and Gazebo are not deterministic, so a rerun gives slightly different
-  numbers.
+- Some lanes fail (Nav2 reports no progress, mostly at lane ends next to a wall or furniture):
+  between a quarter and two fifths of them, 126 of 333 in the family house (counts in the table
+  and in each run's log line `Coverage run finished`). The planner moves on, and the edge pass
+  covers part of what they missed. When a transit cannot start because the robot sits inside a
+  wall's inflated zone, the planner backs up or steps forward and retries; Nav2's own back-up
+  behaviour can refuse when the footprint already touches the obstacle.
+- One run per house in the table. Nav2 and Gazebo are not deterministic: the studio and the
+  two-room house, also run with the earlier AMCL settings, gave 85.3% and 86.3% there.
 - Brush and robot are idealized: a 0.30 m brush centred on the robot, no suction model, no
   carpets, no moving people or pets.
 
