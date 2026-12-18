@@ -1,6 +1,7 @@
 # Nav2 Jazzy defaults (nav2_bringup/params/nav2_params.yaml) with vacuum-specific changes:
 # inflation 0.45 m and cost scaling 4.0, the TurtleBot3 waffle footprint instead of a 0.22 m circle,
-# goal tolerance 0.08 m with any heading, collision monitor polygon disabled (see below).
+# goal tolerance 0.08 m with any heading, collision monitor polygon disabled (see below), and AMCL
+# using 180 beams, updates every 0.1 m / 0.1 rad and z_hit 0.8 (it got lost in the cluttered family house).
 amcl:
   ros__parameters:
     alpha1: 0.2
@@ -19,7 +20,7 @@ amcl:
     laser_max_range: 100.0
     laser_min_range: -1.0
     laser_model_type: "likelihood_field"
-    max_beams: 60
+    max_beams: 180
     max_particles: 2000
     min_particles: 500
     odom_frame_id: "odom"
@@ -33,11 +34,11 @@ amcl:
     sigma_hit: 0.2
     tf_broadcast: true
     transform_tolerance: 1.0
-    update_min_a: 0.2
-    update_min_d: 0.25
-    z_hit: 0.5
+    update_min_a: 0.1
+    update_min_d: 0.1
+    z_hit: 0.8
     z_max: 0.05
-    z_rand: 0.5
+    z_rand: 0.2
     z_short: 0.05
     scan_topic: scan
 
