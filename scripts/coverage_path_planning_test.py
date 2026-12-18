@@ -30,6 +30,8 @@ class CoveragePathPlanner:
         self.THRESHOLD = rospy.get_param('~goal_threshold', 0.25)
         self.GRID_RESOLUTION = rospy.get_param('~grid_resolution', 0.4)
         self.POSE_TIMEOUT = rospy.get_param('~pose_timeout', 5.0)
+        # Grow walls and unknown space by the robot radius before reducing the map
+        self.ROBOT_RADIUS = rospy.get_param('~robot_radius', 0.2)
         self.grid = None  # coverage.CoarseGrid, set in process_map()
         
         # State variables
@@ -86,7 +88,8 @@ class CoveragePathPlanner:
             rospy.logwarn("Map origin has a rotation; the planner assumes zero yaw")
         self.grid = coverage.reduce_map(
             self.current_map.data, info.width, info.height, info.resolution,
-            info.origin.position.x, info.origin.position.y, self.GRID_RESOLUTION)
+            info.origin.position.x, info.origin.position.y, self.GRID_RESOLUTION,
+            robot_radius=self.ROBOT_RADIUS)
         rospy.loginfo(f"Coarse grid {self.grid.shape[0]}x{self.grid.shape[1]} cells of "
                       f"{self.grid.cell_size:.2f} m, {int(self.grid.free.sum())} free")
         return self.grid.free
@@ -105,8 +108,10 @@ class CoveragePathPlanner:
         if start is None:
             rospy.logerr("The reduced map has no free cell")
             return []
-        path = coverage.plan_coverage(map_data, start)
-        rospy.loginfo(f"Generated path with {len(path)} waypoints from cell {start}")
+        cells = coverage.plan_coverage(map_data, start)
+        # One goal per straight run instead of one per cell
+        path = coverage.compress(cells)
+        rospy.loginfo(f"Planned {len(cells)} cells as {len(path)} goals from cell {start}")
         return path
     
 
