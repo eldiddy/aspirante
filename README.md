@@ -166,6 +166,52 @@ All results are qualitative and come from the report: screenshots of the robot's
 
 The report (Table 1) lists the key `move_base` parameters as `max_vel_x = 0.26 m/s`, `xy_goal_tolerance = 0.05 m` and `inflation_radius = 0.5 m`. In the committed `param/dwa_local_planner_params.yaml`, `xy_goal_tolerance` is set to `0.1`, with a comment noting the original value of 0.05.
 
+## Version 2: reaching the second room
+
+After the course I rewrote the planner so that the two-room case works at least at the planning
+level. The search logic now lives in [`scripts/coverage_core.py`](scripts/coverage_core.py), with no ROS
+dependency, and the node in `scripts/coverage_path_planning_test.py` only feeds it the map and the
+robot pose and sends the goals.
+
+- **Free space means known and safe.** A 0.4 m cell is free only if the robot, centred on it with
+  a 0.2 m radius, touches no wall and **no unknown space**. Goals can no longer fall outside the map
+  or on a wall.
+- **Only reachable cells are planned.** A breadth-first search from the robot's cell keeps the
+  cells it can actually reach; a room behind a closed door is reported, not jumped into.
+- **Moving between rooms follows free space.** When the sweep gets boxed in, the robot goes to the
+  nearest unvisited cell along a shortest path through free cells, so it goes through the door
+  instead of heading for the closest cell across a wall. Every step of the plan moves to a
+  neighbouring cell.
+- **Fewer, longer goals.** Straight runs are merged into one `move_base` goal.
+- **ROS fixes.** The map origin and resolution come from `/map`, the start pose comes from TF in the
+  `map` frame, and a goal counts as reached when `move_base` reports success.
+
+`python3 scripts/simulate_coverage.py --figure docs/media/coverage_comparison.png` plans on the two
+saved maps with both planners and checks where every cell of the plan falls. It does not simulate
+the robot's motion:
+
+| Map | Planner | Cells in plan | In unknown space | Jumps between non-adjacent cells | Reachable cells covered |
+|---|---|---:|---:|---:|---:|
+| One room (`aspirante_test1`) | original | 2,218 | 2,050 | 11 | 100% |
+| One room (`aspirante_test1`) | version 2 | 171 | 0 | 0 | 100% |
+| Two rooms (`aspirante_test2`) | original | 2,225 | 2,018 | 8 | 100% |
+| Two rooms (`aspirante_test2`) | version 2 | 196 | 0 | 0 | 100% |
+
+The original plan does visit every room cell, but about nine in ten of its cells lie in unknown space
+outside the walls and several steps jump across walls, which matches the stalls described in the
+report. Version 2 needs 60 and 73 navigation goals on the two maps. The figure crops away the
+original plan's excursions outside the map:
+
+<p align="center">
+  <img src="docs/media/coverage_comparison.png" width="760"
+       alt="Coverage plans of the original planner and version 2 on both maps">
+</p>
+
+**Not yet verified in Gazebo.** These numbers describe the plans. The ROS node with version 2 has
+only been checked for syntax here, because this machine has no ROS 1 installation; a run in both
+test worlds is the next step. `pytest test/` runs the planner tests (two rooms through a door,
+closed door, unknown space, robot radius, goal compression).
+
 ## Limitations
 
 ### From the report (§6, §7)
@@ -179,6 +225,8 @@ The report (Table 1) lists the key `move_base` parameters as `max_vel_x = 0.26 m
 ### Known issues in the current code
 
 These come from my own review of the code after submission. They are not covered in the report.
+Version 2 (see above) fixes the first two and the planner side of the third; the visualizer still
+reads `/odom`.
 
 - `process_map` marks a coarse cell as occupied only when a cell's value is `> 0`. **Unknown cells (`-1`) therefore count as free**, so the planner can generate waypoints outside the mapped area, beyond the walls.
 - The start cell (`ORIGIN_X/Y = 25`) and the grid-to-world conversion are hard-coded for these maps' origin of (-10, -10) m and a cell size of 0.4 m. The code ignores `map.info.origin`.
