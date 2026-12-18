@@ -26,3 +26,7 @@ __pycache__/
 # ROS bags and logs
 *.bag
 *.bag.active
+
+# ROS 2 / simulation outputs
+runs/
+log/

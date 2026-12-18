@@ -92,21 +92,27 @@ def reduce_map(data, width, height, resolution, origin_x, origin_y,
     non-traversable cells.
 
     With ``robot_radius`` > 0, obstacles and unknown cells are first grown by
-    that radius, so a free coarse cell is one the robot can occupy without
-    touching a wall (move_base and Nav2 reject goals inside the inflated core).
+    that radius and a coarse cell is free when its centre is free: its centre
+    is a pose the robot can occupy without touching a wall (move_base and Nav2
+    reject goals inside the inflated core). Requiring the whole block instead
+    would close doors that are only slightly wider than the robot whenever the
+    block edges do not line up with the doorway.
     """
     if resolution <= 0 or cell_size <= 0:
         raise ValueError("resolution and cell_size must be positive")
     factor = max(1, int(round(cell_size / resolution)))
     grid = np.asarray(data, dtype=np.int16).reshape(height, width)
     fine_free = (grid >= 0) & (grid < occupied_thresh)
-    fine_free = ~_dilate(~fine_free, int(np.ceil(robot_radius / resolution)))
 
     rows = -(-height // factor)
     cols = -(-width // factor)
     padded = np.zeros((rows * factor, cols * factor), dtype=bool)
     padded[:height, :width] = fine_free
-    free = padded.reshape(rows, factor, cols, factor).all(axis=(1, 3))
+    if robot_radius > 0:
+        padded = ~_dilate(~padded, int(np.ceil(robot_radius / resolution)))
+        free = padded[factor // 2::factor, factor // 2::factor].copy()
+    else:
+        free = padded.reshape(rows, factor, cols, factor).all(axis=(1, 3))
     return CoarseGrid(free, origin_x, origin_y, factor * resolution, factor)
 
 
