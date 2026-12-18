@@ -85,10 +85,9 @@ map/      saved GMapping maps (.pgm/.yaml) for both test worlds
 worlds/   Gazebo worlds (two test rooms + house world used for mapping)
 urdf/, meshes/  TurtleBot3 model files (ROBOTIS, see Credits)
 rviz/     RViz configuration
-docs/media/     figures taken from the report
+docs/media/     figures from the report and the version 2 comparison
+test/           planner tests (pytest, no ROS needed)
 ```
-
-The `.stl` files at the repository root are not used by any launch or URDF file, and the report does not mention them.
 
 ## Build and run
 
