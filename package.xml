@@ -2,9 +2,9 @@
 <package format="2">
   <name>aspirante</name>
   <version>0.0.0</version>
-  <description>aspirante package</description>
+  <description>Coverage path planning for a simulated robot vacuum: TurtleBot3 in Gazebo with GMapping, AMCL and move_base (DWA), plus a custom grid/BFS coverage planner and an RViz path visualizer.</description>
   
-  <maintainer email="jane.doe@example.com">Jane Doe</maintainer>
+  <maintainer email="s.calderon.a@ug.uchile.cl">Sebastián Calderón</maintainer>
 
 
   <license>TODO</license>
