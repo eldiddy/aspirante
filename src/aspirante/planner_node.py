@@ -4,7 +4,8 @@ Each straight run of cells is sent to Nav2's controller as an explicit straight 
 (FollowPath), so the robot sweeps the lane itself instead of whatever line the global planner
 prefers. Moves between runs that are not a straight line over free cells (jumps to the next
 unvisited area, recovery after a failed lane) go through the global planner (ComputePathToPose).
-After the lanes, the robot drives an edge pass along walls and furniture (aspirante.edges).
+After the lanes, the robot drives an edge pass along walls and furniture (aspirante.edges), then
+revisits the cells the coverage monitor still sees unswept (touch-up).
 The robot pose comes from TF (map -> base_footprint). When it finishes it publishes
 /coverage_done so the monitor writes its numbers.
 """
@@ -14,7 +15,7 @@ import time
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, Twist
 from lifecycle_msgs.srv import GetState
 from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
 from nav_msgs.msg import OccupancyGrid, Path
@@ -25,6 +26,7 @@ from tf2_ros import Buffer, TransformListener
 
 from aspirante import coverage
 from aspirante.edges import edge_loops
+from aspirante.sweep import missed_cells
 
 
 class CoveragePlanner(BasicNavigator):
@@ -34,16 +36,23 @@ class CoveragePlanner(BasicNavigator):
         self.declare_parameter("robot_radius", 0.2)  # lane centres this far from walls (footprint half-width 0.155)
         self.declare_parameter("lanes", True)  # false: edge pass only (for tuning)
         self.declare_parameter("edge_clearance", 0.27)  # > 0.257, the footprint's turning radius; 0 disables it
+        self.declare_parameter("touch_up", 150)  # most missed cells revisited after the edge pass; 0 disables it
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.map = None
         self.create_subscription(OccupancyGrid, "/map", self._on_map, latched)
         self.plan_pub = self.create_publisher(Path, "/coverage_plan", latched)
         self.done_pub = self.create_publisher(Bool, "/coverage_done", latched)
+        self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 1)
+        self.sweep = None
+        self.create_subscription(OccupancyGrid, "/coverage_grid", self._on_sweep, latched)
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
 
     def _on_map(self, msg):
         self.map = msg
+
+    def _on_sweep(self, msg):
+        self.sweep = np.asarray(msg.data, dtype=np.int16).reshape(msg.info.height, msg.info.width)
 
     def wait_active(self, node):
         client = self.create_client(GetState, f"{node}/get_state")
@@ -61,10 +70,15 @@ class CoveragePlanner(BasicNavigator):
         return self.get_parameter(name).value
 
     def robot_xy(self):
+        return self.robot_pose()[:2]
+
+    def robot_pose(self):
         while rclpy.ok():
             try:
                 t = self.tf.lookup_transform("map", "base_footprint", rclpy.time.Time())
-                return t.transform.translation.x, t.transform.translation.y
+                q = t.transform.rotation
+                yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+                return t.transform.translation.x, t.transform.translation.y, yaw
             except Exception:  # noqa: BLE001 - TF not ready yet
                 rclpy.spin_once(self, timeout_sec=0.2)
 
@@ -170,11 +184,53 @@ class CoveragePlanner(BasicNavigator):
         return False
 
     def unstick(self, attempt):
-        task = self.backup(backup_dist=0.2, backup_speed=0.05) if attempt == 0 else self.driveOnHeading(0.2, 0.05)
-        if task:
-            while not self.isTaskComplete():
+        """Nav2's back-up first; if it refuses (it does when the footprint already touches the
+        obstacle), drive straight away from the nearest wall pixel with raw velocity commands."""
+        if attempt == 0:
+            if self.backup(backup_dist=0.2, backup_speed=0.05):
+                while not self.isTaskComplete():
+                    rclpy.spin_once(self, timeout_sec=0.1)
+            if self.getResult() == TaskResult.SUCCEEDED:
+                self.get_logger().info("Unstick: backed up")
+                return
+        info = self.map.info
+        occ = np.asarray(self.map.data, dtype=np.int16).reshape(info.height, info.width) == 100
+        x, y, yaw = self.robot_pose()
+        rows, cols = np.nonzero(occ)
+        wx = info.origin.position.x + (cols + 0.5) * info.resolution
+        wy = info.origin.position.y + (rows + 0.5) * info.resolution
+        k = int(np.argmin(np.hypot(wx - x, wy - y)))
+        # forward if the nearest wall is behind the robot, backward if it is in front
+        ahead = (wx[k] - x) * math.cos(yaw) + (wy[k] - y) * math.sin(yaw)
+        twist = Twist()
+        twist.linear.x = -0.08 if ahead > 0 else 0.08
+        end = self.get_clock().now() + Duration(seconds=2.0)
+        while rclpy.ok() and self.get_clock().now() < end:
+            self.cmd_pub.publish(twist)
+            rclpy.spin_once(self, timeout_sec=0.05)
+        self.cmd_pub.publish(Twist())
+        self.get_logger().info(f"Unstick: drove {'back' if ahead > 0 else 'forward'} 0.16 m with raw commands")
+
+    def touch_up(self, grid, budget):
+        """Revisit cells the monitor still sees mostly unswept, nearest first, until none are left
+        or the budget of goals is spent. Each cell is tried once."""
+        tried, visited, failed = set(), 0, 0
+        while visited < budget:
+            end = self.get_clock().now() + Duration(seconds=1.5)  # let /coverage_grid catch up
+            while self.get_clock().now() < end:
                 rclpy.spin_once(self, timeout_sec=0.1)
-        self.get_logger().info(f"Unstick ({'back up' if attempt == 0 else 'forward'}): {self.getResult()}")
+            if self.sweep is None:
+                break
+            todo = [c for c in missed_cells(grid.free, grid.factor, self.sweep) if c not in tried]
+            if not todo:
+                break
+            x, y = self.robot_xy()
+            cell = min(todo, key=lambda c: math.dist(grid.cell_to_world(c), (x, y)))
+            tried.add(cell)
+            visited += 1
+            failed += not self.transit(grid.cell_to_world(cell))
+        self.get_logger().info(f"Touch-up: {visited} missed cells revisited ({failed} failed)")
+        return visited, failed
 
     def run(self):
         # AMCL gets the start pose from its parameters (see the launch file), so only the servers this
@@ -220,12 +276,16 @@ class CoveragePlanner(BasicNavigator):
                     failed += 1
                     continue
                 ok = self.drive(self.straight(pa, pb))
+                if not ok:  # the controller gave up partway: finish the lane through the global planner
+                    ok = self.transit(pb)
             else:
                 ok = self.transit(pb)
             failed += not ok
         edge_failed = self.edge_pass(grid.cell_to_world(start)) if self._param("edge_clearance") > 0 else 0
+        touched, touch_failed = self.touch_up(grid, self._param("touch_up")) if self._param("touch_up") > 0 else (0, 0)
         self.get_logger().info(
             f"Coverage run finished: {len(goals) - 1} lanes ({failed} failed), edge loops failed {edge_failed}, "
+            f"touch-up {touched} cells ({touch_failed} failed), "
             f"{time.monotonic() - t0:.0f} s wall time"
         )
         self.done_pub.publish(Bool(data=True))
