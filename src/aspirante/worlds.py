@@ -103,6 +103,16 @@ class House:
             bx = x - w / 2 + 0.1 if back == "-x" else x + w / 2 - 0.1
             self.parts.append(Box(bx, y, 0.2, d, 0.4, 0.42, color, "sofa_back"))
 
+    def stool(self, x, y, color="steel"):
+        """Bar stool: a 0.36 m seat on four thin legs, a cluster of posts for the lidar."""
+        s, leg = 0.36, 0.03
+        self.parts.append(Box(x, y, s, s, 0.04, 0.66, color, "stool_seat"))
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                self.parts.append(
+                    Box(x + sx * (s / 2 - leg), y + sy * (s / 2 - leg), leg, leg, 0.66, 0, color, "stool_leg")
+                )
+
     def plant(self, x, y):
         self.solid(x, y, 0.32, 0.32, 0.35, "stone", "plant_pot")
         self.parts.append(Box(x, y, 0.5, 0.5, 0.6, 0.35, "green", "plant"))
@@ -230,7 +240,54 @@ def family_house() -> House:
     return h
 
 
-HOUSES = {f.__name__: f for f in (studio, two_rooms, apartment, family_house)}
+def dense_loft() -> House:
+    """Level 5: furniture everywhere. Aisles of 0.65-0.7 m between bookshelves and sofas, a dining
+    table with eight chairs in pairs, a bar with stools and a kids' table with four small chairs: clusters
+    of thin legs the lidar sees as scattered posts, and 0.8 m doors."""
+    h = House("dense_loft", "Dense loft · aisles and chair legs", (12.0, 8.0), (1.0, 4.0))
+    h.outer()
+    # private rooms on the right, x in [8, 12]: library (bottom) and kids' room (top)
+    h.vwall(8.0, 0, 8.0, doors=[(1.6, 0.8), (6.4, 0.8)])
+    h.hwall(4.0, 8.0, 12.0)
+    # living area (bottom left): two sofas and a coffee table with 0.65-0.7 m between them
+    h.sofa(2.2, 0.5, 2.4, 0.8, back="-y")
+    h.table(2.2, 1.6, 1.2, 0.6, h=0.42)  # front of sofa at 0.9, table from 1.3: 0.4 m (legs only)
+    h.sofa(3.85, 1.4, 0.8, 1.8, back="+x", color="sage")  # 0.65 m from the table end (2.8 -> 3.45)
+    h.solid(0.3, 2.4, 0.45, 1.4, 0.5, "dark_wood", "tv_bench")
+    h.plant(5.2, 0.4)
+    h.plant(0.4, 0.4)
+    # dining (top left): table with eight chairs in pairs
+    h.table(2.6, 6.2, 2.2, 1.0)
+    for cx in (1.9, 3.3):
+        h.chair(cx, 5.35, "+y")
+        h.chair(cx, 7.05, "-y")
+    for cy in (5.95, 6.45):
+        h.chair(1.1, cy, "+x")
+        h.chair(4.1, cy, "-x")
+    h.plant(0.4, 7.6)
+    # kitchen and bar (centre): island with four stools on its living side
+    h.solid(6.6, 7.65, 2.6, 0.6, 0.9, "stone", "counter")
+    h.solid(6.4, 5.4, 1.8, 0.7, 0.9, "stone", "island")
+    for sx in (5.75, 6.2, 6.65, 7.1):
+        h.stool(sx, 4.75)
+    h.solid(7.6, 3.0, 0.5, 0.9, 0.8, "wood", "cabinet")
+    # library (bottom right): two bookshelf rows, 0.7 m aisles between them, the wall and the end wall
+    for y in (0.935, 1.985):
+        h.solid(10.25, y, 1.9, 0.35, 1.8, "dark_wood", "bookshelf")
+    h.solid(11.7, 3.55, 0.35, 0.65, 1.2, "wood", "filing_cabinet")
+    h.table(10.0, 3.3, 1.2, 0.6)
+    h.chair(10.0, 2.75, "+y")
+    # kids' room (top right): bed, toy chest and a small table with four small chairs
+    h.solid(11.0, 7.1, 1.8, 1.0, 0.45, "sage", "bed_small")
+    h.solid(8.5, 7.6, 0.8, 0.45, 0.45, "wood", "toy_chest")
+    h.table(9.9, 5.4, 0.7, 0.7, h=0.5)
+    for dx, dy, f in ((0, -0.55, "+y"), (0, 0.55, "-y"), (-0.55, 0, "+x"), (0.55, 0, "-x")):
+        h.chair(9.9 + dx, 5.4 + dy, f, "cream")
+    h.plant(11.6, 4.45)
+    return h
+
+
+HOUSES = {f.__name__: f for f in (studio, two_rooms, apartment, family_house, dense_loft)}
 
 
 # --------------------------------------------------------------------------------------------

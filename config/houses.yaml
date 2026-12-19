@@ -23,3 +23,9 @@ family_house:
   size: [14.0, 9.0]
   overhead_cam: {pose: "7.0 4.5 15.82 0 1.5708 1.5708", hfov: 1.0}
   hero_cam: {pose: "7.0 -6.26 10.02 0 0.75 1.5708", hfov: 1.15}
+dense_loft:
+  title: "Dense loft · aisles and chair legs"
+  start: [1.0, 4.0]
+  size: [12.0, 8.0]
+  overhead_cam: {pose: "6.0 4.0 14.06 0 1.5708 1.5708", hfov: 1.0}
+  hero_cam: {pose: "6.0 -5.22 8.59 0 0.75 1.5708", hfov: 1.15}

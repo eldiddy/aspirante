@@ -73,6 +73,14 @@ def setup(context):
             parameters=[sim, {"out_dir": out, "run_name": house}],
             output="screen",
         ),
+        Node(  # Gazebo's true poses, so the monitor can measure the floor actually swept
+            package="ros_gz_bridge",
+            executable="parameter_bridge",
+            name="ground_truth_bridge",
+            arguments=["/world/default/dynamic_pose/info@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V"],
+            remappings=[("/world/default/dynamic_pose/info", "/ground_truth/poses")],
+            parameters=[sim],
+        ),
         Node(
             package="ros_gz_bridge",
             executable="parameter_bridge",
