@@ -1,7 +1,8 @@
 # Nav2 Jazzy defaults (nav2_bringup/params/nav2_params.yaml) with vacuum-specific changes:
 # inflation 0.45 m and cost scaling 4.0, the TurtleBot3 waffle footprint instead of a 0.22 m circle,
 # goal tolerance 0.08 m with any heading, collision monitor polygon disabled (see below), and AMCL
-# using 180 beams, updates every 0.1 m / 0.1 rad and z_hit 0.8 (it got lost in the cluttered family house).
+# using 180 beams, updates every 0.1 m / 0.1 rad and z_hit 0.8 (it got lost in the cluttered family house),
+# and MPPI checking the whole footprint against the costmap (see CostCritic).
 amcl:
   ros__parameters:
     alpha1: 0.2
@@ -157,7 +158,10 @@ controller_server:
         cost_weight: 3.81
         near_collision_cost: 253
         critical_cost: 300.0
-        consider_footprint: false
+        # true: the waffle footprint reaches 0.077 m in front but 0.257 m to the rear corners, so the
+        # point check let the body hit chair and desk legs; a hit turned the robot 88 deg while wheel
+        # odometry saw 22, and AMCL never recovered (tools/odom_vs_truth.py on a recorded run)
+        consider_footprint: true
         collision_cost: 1000000.0
         near_goal_distance: 1.0
         trajectory_point_step: 2
