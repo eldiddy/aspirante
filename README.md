@@ -6,7 +6,7 @@
   <img src="docs/media/apartment.gif" width="760"
        alt="Overhead view of a TurtleBot3 sweeping a four-room apartment; the cleaned floor fills in green">
   <br>
-  <em>Apartment, four rooms off a corridor: 83.9% of the reachable floor swept in 46 simulated minutes,
+  <em>Apartment, four rooms off a corridor: 84.4% of the reachable floor swept in 43 simulated minutes,
   measured where the robot really was (GIF at 32× speed)</em>
 </p>
 
@@ -21,26 +21,22 @@ This branch ports it to ROS 2 Jazzy and takes it through five houses of increasi
 
 ## Results
 
-**One run per house, after the changes 7c9ef1f, a6ad1c0 and 0b100a4 (v3).** Each run is
-`ros2 launch aspirante coverage_sim.launch.py house:=<house> record:=true` (Gazebo Harmonic, Nav2
-Jazzy, TurtleBot3 waffle; the simulation runs at up to twice real time), all five in one batch with
-the configuration in this branch, none repeated or left out. The numbers come from each run's
-`runs/<house>.json`, written by the monitor node; nothing is estimated by hand.
+**v4: every house with 00e92a4, one run each.** Each run is
+`ros2 launch aspirante coverage_sim.launch.py house:=<house>` (Gazebo Harmonic, Nav2 Jazzy,
+TurtleBot3 waffle; the simulation runs at up to twice real time) with the configuration in this
+branch, none repeated or left out. The numbers come from each run's `runs/<house>.json`, written by
+the monitor node; nothing is estimated by hand.
 
 | Level | House | Reachable floor | **Swept, true pose** | Swept, localized pose | Largest localization error | Lanes (failed) | Touch-up cells (failed) | Simulated time | Path |
 |:-:|---|--:|--:|--:|--:|--:|--:|--:|--:|
-| 1 | Studio | 18.8 m² | **87.5%** | 89.4% | 0.54 m | 78 (2) | 7 (3) | 16 min | 116 m |
-| 2 | Two rooms, one door | 21.7 m² | **87.1%** | 90.4% | 0.62 m | 77 (4) | 11 (4) | 20 min | 152 m |
-| 3 | Apartment, corridor + 4 rooms | 39.6 m² | **83.9%** | 87.6% | 5.84 m | 224 (12) | 20 (3) | 46 min | 267 m |
-| 4 | Family house, hallway + 7 rooms | 70.4 m² | **39.8%** | 52.9% | 5.91 m | 333 (213) | 150 (41) | 65 min | 278 m |
-| 5 | Dense loft, narrow aisles | 60.1 m² | **78.7%** | 84.2% | 7.91 m | 276 (13) | 31 (28) | 49 min | 288 m |
+| 1 | Studio | 18.8 m² | **86.8%** | 89.3% | 0.17 m | 78 (1) | 7 (1) | 15 min | 116 m |
+| 2 | Two rooms, one door | 21.7 m² | **86.7%** | 90.5% | 0.20 m | 77 (5) | 9 (2) | 18 min | 142 m |
+| 3 | Apartment, corridor + 4 rooms | 39.6 m² | **84.4%** | 86.7% | 0.24 m | 224 (11) | 13 (4) | 43 min | 284 m |
+| 4 | Family house, hallway + 7 rooms | 70.4 m² | **81.2%** | 84.5% | 0.39 m | 333 (25) | 56 (26) | 73 min | 495 m |
+| 5 | Dense loft, narrow aisles | 60.1 m² | **80.1%** | 82.9% | 0.24 m | 276 (16) | 35 (16) | 49 min | 340 m |
 
-The family house and the loft are where localization failed. In the family house AMCL lost track
-in the office after 17 simulated minutes and never recovered (its estimate stayed metres away; the
-median error over the run was 3.6 m), so most of the remaining lanes and transits were planned from
-the wrong place. In the loft it lost track by the children's table and its four chairs after
-34 minutes and stayed lost for the last 15. The apartment lost track for short stretches and
-recovered (median error 0.05 m, 2.5% of samples more than 1 m off). See [Limitations](#limitations).
+AMCL stayed within 0.4 m of the true pose in all five runs. In v3 it lost track in the family house
+and the loft, which swept 39.8% and 78.7% (see [Why AMCL got lost](#why-amcl-got-lost)).
 
 - **Swept, true pose**: the floor under a 0.30 m wide brush centred on the robot, painted at 10 Hz
   at the robot's pose in Gazebo (`/world/default/dynamic_pose/info`): where the robot really was.
@@ -56,41 +52,46 @@ recovered (median error 0.05 m, 2.5% of samples more than 1 m off). See [Limitat
 
 | | | |
 |:-:|:-:|:-:|
-| <img src="docs/media/studio_final.jpg" width="250"> | <img src="docs/media/two_rooms_final.jpg" width="250"> | <img src="docs/media/dense_loft_final.jpg" width="250"> |
-| Studio | Two rooms, one door | Dense loft |
+| <img src="docs/media/studio_final.jpg" width="250"> | <img src="docs/media/two_rooms_final.jpg" width="250"> | <img src="docs/media/apartment_final.jpg" width="250"> |
+| Studio | Two rooms, one door | Apartment |
 
-Videos (MP4): [studio](docs/media/studio.mp4) · [two rooms](docs/media/two_rooms.mp4) ·
-[apartment](docs/media/apartment.mp4) · [family house](docs/media/family_house.mp4) ·
-[dense loft](docs/media/dense_loft.mp4). GIF of the loft: [`dense_loft.gif`](docs/media/dense_loft.gif).
+Videos (MP4) of the v4 runs: [studio](docs/media/studio.mp4) · [two rooms](docs/media/two_rooms.mp4) ·
+[apartment](docs/media/apartment.mp4). The v4 family-house and loft runs recorded a rosbag instead of
+camera frames; the videos of those houses are the v3 runs, where AMCL got lost:
+[family house, v3](docs/media/family_house.mp4) · [dense loft, v3](docs/media/dense_loft.mp4).
 
-### v2 → v3
+### Why AMCL got lost
 
-The previous version of this README (v2) reported one run per house, **measured at the localized
-pose**: studio 85.3%, two rooms 87.3%, apartment 78.1%, family house 80.6% (no loft). Those
-figures are not comparable with the true-pose column above: in v3 the localized figure is about 2–4
-points above the true one even in the houses where AMCL held, so the v2 figures were probably high
-by about as much. What is comparable is the number of lanes Nav2 gave up on, which fell from 20 to 2
-(studio), 20 to 4 (two rooms) and 59 to 12 (apartment). The changes:
+In v3 AMCL lost track by the family-house office desk in three of four attempts and among chair legs
+in both loft runs. To find out why, I recorded a family-house run (wheel odometry, AMCL, Gazebo's
+true pose, scans and velocity commands) and compared them second by second with
+[`tools/odom_vs_truth.py`](tools/odom_vs_truth.py):
 
-- **7c9ef1f**: a lane that fails is retried through the global planner; a touch-up pass revisits
-  cells that are still mostly unswept (`sweep.missed_cells`); adds the dense loft (level 5).
-- **a6ad1c0**: when Nav2's back-up cannot free the robot, it turns so that its front or back points
-  away from the nearest wall and drives 0.2 m.
-- **0b100a4**: the monitor measures at the true pose and reports the localization error.
+- At (11.56, 0.90), 0.12 m from a desk leg, the robot turned −88° in one second while wheel
+  odometry reported +22°. Two more contacts followed by the desk and the office chair. AMCL's error
+  went 0.3 → 0.8 → 2.8 → 5.3 m and did not come back.
+- In the v3 loft run, the true pose stood still 0.13 m from a chair leg while AMCL drifted 1.4 m
+  away.
+- The map was not the problem: the desk and chair legs are in the `.pgm`.
 
-### Every v3 run, including the ones that were lost
+So the robot was hitting furniture legs, and a hit turned or pushed it in a way the wheels did not
+measure. The reason it got that close: MPPI's `CostCritic` had `consider_footprint: false`, which only
+keeps the robot's centre out of the costmap's inscribed zone. For the waffle footprint
+(0.077 m in front of the wheel axis, 0.205 m behind it) that zone is 0.077 m, while the rear corners
+reach 0.257 m. **00e92a4** sets `consider_footprint: true`, so MPPI checks the whole footprint. With
+it, no second of the recorded family-house and loft runs had odometry and the true pose disagreeing
+by more than 5 cm or 5°, and AMCL's error stayed under 0.4 m. The cost is a few more failed pieces
+of the edge pass, which can no longer squeeze as close to furniture (33 in the family house, against
+2 in v3).
 
-| Run | House | What happened | Change made after it |
-|---|---|---|---|
-| v3a | family house | Stopped at lane 200 of 333: the robot was stuck 0.13 m from a wall beside it and backing straight up did not free it. | a6ad1c0 |
-| v3b | family house | Stopped at lane 260: AMCL lost track in the office, about 1 m off by the desk; the scans, projected from the wrong pose, closed the office door on the costmap and 413 plans failed. | 64ede1d: AMCL recovery particles (`recovery_alpha_fast` 0.1, `recovery_alpha_slow` 0.001) |
-| v3c | family house | Stopped at lane 160: with recovery particles the estimate jumped 2.9 m and 3.6 m within 0.2 s, from the office desk to outside the house. | Reverted in d0ed47c |
-| v3d | dense loft | Completed, 81.6% measured at the localized pose, but AMCL jumped 1.9 m through a wall near the dining chairs at 40 simulated minutes and all 32 touch-up cells failed. | 0b100a4 |
-| v3d | apartment | Stopped by me after 5 simulated minutes to apply 0b100a4. | — |
-| final | all five | The table above. | — |
+<p align="center">
+  <img src="docs/media/localization_error.png" width="760"
+       alt="AMCL error against the true pose over each run: in v3 it jumps to several metres in the family house and the loft; in v4 it stays near zero">
+</p>
 
-So the family house took four v3 attempts and the loft two. AMCL lost track by the office desk in
-three of the family-house attempts and among chair legs in both loft runs.
+The rosbag of the run with the desk hit was overwritten by the next recording; only the tool's
+text output of it is left, so the figure shows the error of the localized trail that the monitor
+saves for every run.
 
 ## The houses
 
@@ -154,7 +155,8 @@ flowchart LR
 
 Nav2 runs with its Jazzy defaults ([`config/nav2_params.yaml`](config/nav2_params.yaml)) except for
 the TurtleBot3 footprint instead of a circle, a 0.45 m inflation, a 0.08 m goal tolerance, and the
-collision monitor's approach polygon, which is off (lanes run 0.2 m from walls and the polygon
+collision monitor's approach polygon, which is off, MPPI checking the whole footprint (see
+[Why AMCL got lost](#why-amcl-got-lost)) (lanes run 0.2 m from walls and the polygon
 froze the robot whenever its footprint turned near one), and AMCL with 180 beams, z_hit 0.8 and
 updates every 0.1 m or 0.1 rad.
 
@@ -233,20 +235,61 @@ docs/media/      figures and videos
 
 - The houses are known in advance: the robot localizes on the generated map with AMCL and does
   not map the house itself. The ROS 1 project's GMapping step is not part of this branch.
-- **Localization is the weak point.** AMCL lost track by the family-house office desk in three of
-  four v3 attempts and among chair legs in both dense-loft runs. I have not established why
-  (wheel slip against furniture legs is a guess, not something I measured). Once the estimate is
-  off, scans are drawn on the costmap in the wrong place, doors close on it, transits fail and
-  coverage collapses: 39.8% in the family house. Adding AMCL recovery particles made it worse
-  (v3c). A fix is still open.
-- Some lanes still fail, mostly at lane ends next to a wall or furniture: 2 to 13 per house where
-  localization held (counts in the table and in each run's log line `Coverage run finished`).
+- Localization is AMCL on a known map. It held in all five v4 runs (largest error 0.39 m), but it
+  has no way back once lost: adding AMCL recovery particles made the estimate jump out of the house
+  (v3c). A hit the wheels do not measure is still possible wherever the controller has to cut close.
+- Some lanes still fail, mostly at lane ends next to a wall or furniture: 1 to 25 per house (counts in the table and in each run's log line `Coverage run finished`).
 - One run per house in the table. Nav2 and Gazebo are not deterministic, so a repeat gives somewhat
   different figures.
 - The true pose is the first entry of Gazebo's pose message, because the ROS bridge drops the
   entity names; that is the robot only while it is the only moving model in the world.
 - Brush and robot are idealized: a 0.30 m brush centred on the robot, no suction model, no
   carpets, no moving people or pets.
+
+## History
+
+### v2 → v3
+
+The previous version of this README (v2) reported one run per house, **measured at the localized
+pose**: studio 85.3%, two rooms 87.3%, apartment 78.1%, family house 80.6% (no loft). Those
+figures are not comparable with the true-pose columns: in v3 the localized figure is about 2–4
+points above the true one even in the houses where AMCL held, so the v2 figures were probably high
+by about as much. What is comparable is the number of lanes Nav2 gave up on, which fell from 20 to 2
+(studio), 20 to 4 (two rooms) and 59 to 12 (apartment). The changes:
+
+- **7c9ef1f**: a lane that fails is retried through the global planner; a touch-up pass revisits
+  cells that are still mostly unswept (`sweep.missed_cells`); adds the dense loft (level 5).
+- **a6ad1c0**: when Nav2's back-up cannot free the robot, it turns so that its front or back points
+  away from the nearest wall and drives 0.2 m.
+- **0b100a4**: the monitor measures at the true pose and reports the localization error.
+
+### Every run since v3, including the ones that were lost
+
+| Run | House | What happened | Change made after it |
+|---|---|---|---|
+| v3a | family house | Stopped at lane 200 of 333: the robot was stuck 0.13 m from a wall beside it and backing straight up did not free it. | a6ad1c0 |
+| v3b | family house | Stopped at lane 260: AMCL lost track in the office, about 1 m off by the desk; the scans, projected from the wrong pose, closed the office door on the costmap and 413 plans failed. | 64ede1d: AMCL recovery particles (`recovery_alpha_fast` 0.1, `recovery_alpha_slow` 0.001) |
+| v3c | family house | Stopped at lane 160: with recovery particles the estimate jumped 2.9 m and 3.6 m within 0.2 s, from the office desk to outside the house. | Reverted in d0ed47c |
+| v3d | dense loft | Completed, 81.6% measured at the localized pose, but AMCL jumped 1.9 m through a wall near the dining chairs at 40 simulated minutes and all 32 touch-up cells failed. | 0b100a4 |
+| v3d | apartment | Stopped by me after 5 simulated minutes to apply 0b100a4. | — |
+| v3 final | all five | The v3 table below. | 00e92a4 (see [Why AMCL got lost](#why-amcl-got-lost)) |
+| probe | family house | Recorded with a rosbag to find the cause; stopped at lane 120. | 00e92a4 |
+| v4 | all five | The table in [Results](#results). | — |
+
+So the family house took four v3 attempts and the loft two before v4. AMCL lost track by the office
+desk in three of the family-house attempts and among chair legs in both loft runs.
+
+### v3 (before 00e92a4)
+
+One run per house after 7c9ef1f, a6ad1c0 and 0b100a4, measured the same way:
+
+| Level | House | Swept, true pose | Swept, localized pose | Largest localization error | Lanes (failed) |
+|:-:|---|--:|--:|--:|--:|
+| 1 | Studio | 87.5% | 89.4% | 0.54 m | 78 (2) |
+| 2 | Two rooms, one door | 87.1% | 90.4% | 0.62 m | 77 (4) |
+| 3 | Apartment | 83.9% | 87.6% | 5.84 m | 224 (12) |
+| 4 | Family house | 39.8% | 52.9% | 5.91 m | 333 (213) |
+| 5 | Dense loft | 78.7% | 84.2% | 7.91 m | 276 (13) |
 
 ## The course project (ROS 1)
 

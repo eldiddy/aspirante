@@ -8,23 +8,21 @@ Empezó como mi proyecto final de **EL5206-2 Laboratorio de Inteligencia Computa
 
 ## Resultados
 
-**Una corrida por casa, tras los cambios 7c9ef1f, a6ad1c0 y 0b100a4 (v3)**, las cinco en una misma tanda, sin repetir ni descartar ninguna (`ros2 launch aspirante coverage_sim.launch.py house:=<casa> record:=true`). Las cifras salen del archivo `runs/<casa>.json` que escribe el monitor.
+**v4: todas las casas con 00e92a4, una corrida cada una**, sin repetir ni descartar ninguna (`ros2 launch aspirante coverage_sim.launch.py house:=<casa>`). Las cifras salen del archivo `runs/<casa>.json` que escribe el monitor.
 
 | Nivel | Casa | Piso alcanzable | **Barrido, pose real** | Barrido, pose localizada | Mayor error de localización | Carriles (fallidos) | Tiempo simulado |
 |:-:|---|--:|--:|--:|--:|--:|--:|
-| 1 | Estudio | 18,8 m² | **87,5%** | 89,4% | 0,54 m | 78 (2) | 16 min |
-| 2 | Dos piezas, una puerta | 21,7 m² | **87,1%** | 90,4% | 0,62 m | 77 (4) | 20 min |
-| 3 | Departamento, pasillo + 4 piezas | 39,6 m² | **83,9%** | 87,6% | 5,84 m | 224 (12) | 46 min |
-| 4 | Casa familiar, pasillo + 7 piezas | 70,4 m² | **39,8%** | 52,9% | 5,91 m | 333 (213) | 65 min |
-| 5 | Loft denso, pasillos angostos | 60,1 m² | **78,7%** | 84,2% | 7,91 m | 276 (13) | 49 min |
+| 1 | Estudio | 18,8 m² | **86,8%** | 89,3% | 0,17 m | 78 (1) | 15 min |
+| 2 | Dos piezas, una puerta | 21,7 m² | **86,7%** | 90,5% | 0,20 m | 77 (5) | 18 min |
+| 3 | Departamento, pasillo + 4 piezas | 39,6 m² | **84,4%** | 86,7% | 0,24 m | 224 (11) | 43 min |
+| 4 | Casa familiar, pasillo + 7 piezas | 70,4 m² | **81,2%** | 84,5% | 0,39 m | 333 (25) | 73 min |
+| 5 | Loft denso, pasillos angostos | 60,1 m² | **80,1%** | 82,9% | 0,24 m | 276 (16) | 49 min |
 
 *Pose real*: el cepillo se pinta donde Gazebo dice que está el robot. *Pose localizada*: donde AMCL cree que está; cuando AMCL se equivoca, pinta piso que el robot no tocó.
 
-En la casa familiar AMCL se perdió en la oficina a los 17 minutos simulados y no se recuperó; en el loft, junto a la mesa infantil y sus cuatro sillas, a los 34 minutos. Es la principal limitación pendiente: AMCL se perdió junto al escritorio de la oficina en tres de los cuatro intentos v3 de la casa familiar y entre patas de sillas en las dos corridas del loft. No he establecido la causa.
+**Por qué se perdía AMCL.** En v3 la casa familiar barrió 39,8% y el loft 78,7%, porque AMCL se perdió junto al escritorio de la oficina y entre patas de sillas. Grabé odometría, AMCL y la pose real en una corrida y las comparé con [`tools/odom_vs_truth.py`](tools/odom_vs_truth.py): a 0,12 m de una pata del escritorio, el robot giró −88° en un segundo mientras la odometría registraba +22°. El robot chocaba con las patas. El controlador MPPI tenía `consider_footprint: false` y solo mantenía el centro del robot fuera de una zona de 0,077 m, mientras las esquinas traseras llegan a 0,257 m. Con `consider_footprint: true` (00e92a4) la odometría y la pose real no discreparon en ningún segundo y el error de AMCL no superó 0,4 m. Detalle y figura en el [README en inglés](README.md#why-amcl-got-lost).
 
-**v2 → v3.** La versión anterior de este README (v2) informaba estudio 85,3%, dos piezas 87,3%, departamento 78,1% y casa familiar 80,6%, **medidos con la pose localizada**; no son comparables con la columna de pose real (en v3 la cifra localizada queda 2–4 puntos sobre la real aun donde AMCL no se perdió). Los carriles fallidos sí son comparables: de 20 a 2 (estudio), de 20 a 4 (dos piezas) y de 59 a 12 (departamento).
-
-**Intentos perdidos.** Casa familiar: v3a (detenido en el carril 200 de 333, robot atascado contra una pared; corregido en a6ad1c0), v3b (detenido en el carril 260, AMCL perdido en la oficina; se probaron partículas de recuperación, 64ede1d), v3c (detenido en el carril 160, con esas partículas la estimación saltó 2,9 y 3,6 m; revertido en d0ed47c). Loft: v3d (completo, 81,6% con la pose localizada, pero AMCL saltó 1,9 m a través de una pared; llevó a medir con la pose real, 0b100a4). Departamento: v3d detenido por mí a los 5 minutos para aplicar 0b100a4. Detalle en el [README en inglés](README.md#every-v3-run-including-the-ones-that-were-lost).
+**Historial.** La v2 informaba 85,3 / 87,3 / 78,1 / 80,6% medidos con la pose localizada, que en estas corridas queda 2–4 puntos sobre la real. La v3 (tras 7c9ef1f, a6ad1c0 y 0b100a4) dio 87,5 / 87,1 / 83,9 / 39,8 / 78,7% con la pose real. Todos los intentos perdidos, con su causa y el cambio aplicado, están en el [README en inglés](README.md#every-run-since-v3-including-the-ones-that-were-lost).
 
 *Piso alcanzable*: piso libre que un cepillo de 0,30 m alcanza con el centro del robot a 0,20 m o más de paredes y muebles, en la parte de la casa conectada con el inicio.
 
