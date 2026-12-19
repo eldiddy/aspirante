@@ -4,7 +4,7 @@ the robot's trail, a live coverage counter and the three-quarter camera inset.
 
     python3 tools/make_video.py ~/aspirante_ws/runs family_house --out docs/media
 
-Needs the run's <house>.json, <house>_trail.csv and <house>_frames/ from
+Needs the run's <house>.json, <house>_truth.csv (or <house>_trail.csv) and <house>_frames/ from
 `ros2 launch aspirante coverage_sim.launch.py house:=<house> record:=true`, plus ffmpeg on PATH (with libx264) and Pillow.
 """
 
@@ -75,8 +75,11 @@ def main():
     houses = yaml.safe_load(open(os.path.join(REPO, "config", "houses.yaml")))
     info = houses[a.house]
     result = json.load(open(os.path.join(a.runs, a.house + ".json")))
+    # the true pose when the monitor recorded it (<house>_truth.csv), else the localized one
+    truth = os.path.join(a.runs, a.house + "_truth.csv")
+    trail_file = truth if os.path.exists(truth) else os.path.join(a.runs, a.house + "_trail.csv")
     trail = np.array(
-        [[float(v) for v in r] for r in list(csv.reader(open(os.path.join(a.runs, a.house + "_trail.csv"))))[1:]]
+        [[float(v) for v in r] for r in list(csv.reader(open(trail_file)))[1:]]
     )
     free, res, (ox, oy) = load_map(os.path.join(REPO, "maps", a.house + ".yaml"))
     brush = disc(result["clean_width_m"] / 2 / res)
