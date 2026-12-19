@@ -200,16 +200,29 @@ class CoveragePlanner(BasicNavigator):
         wx = info.origin.position.x + (cols + 0.5) * info.resolution
         wy = info.origin.position.y + (rows + 0.5) * info.resolution
         k = int(np.argmin(np.hypot(wx - x, wy - y)))
-        # forward if the nearest wall is behind the robot, backward if it is in front
-        ahead = (wx[k] - x) * math.cos(yaw) + (wy[k] - y) * math.sin(yaw)
+        # turn until the robot's front or back points away from the wall (whichever is closer), then drive
+        away = math.atan2(y - wy[k], x - wx[k])
+        err = (away - yaw + math.pi) % (2 * math.pi) - math.pi
+        sign = 1.0
+        if abs(err) > math.pi / 2:  # back away instead: the rear points within 90 degrees of "away"
+            sign = -1.0
+            err = (away + math.pi - yaw + math.pi) % (2 * math.pi) - math.pi
+        self.raw(angular=0.4 if err > 0 else -0.4, seconds=abs(err) / 0.4)
+        self.raw(linear=0.08 * sign, seconds=2.5)
+        x2, y2 = self.robot_xy()
+        self.get_logger().info(
+            f"Unstick: turned {math.degrees(err):.0f} deg and drove {'forward' if sign > 0 else 'back'} "
+            f"from ({x:.2f}, {y:.2f}) to ({x2:.2f}, {y2:.2f})"
+        )
+
+    def raw(self, linear=0.0, angular=0.0, seconds=1.0):
         twist = Twist()
-        twist.linear.x = -0.08 if ahead > 0 else 0.08
-        end = self.get_clock().now() + Duration(seconds=2.0)
+        twist.linear.x, twist.angular.z = linear, angular
+        end = self.get_clock().now() + Duration(seconds=seconds)
         while rclpy.ok() and self.get_clock().now() < end:
             self.cmd_pub.publish(twist)
             rclpy.spin_once(self, timeout_sec=0.05)
         self.cmd_pub.publish(Twist())
-        self.get_logger().info(f"Unstick: drove {'back' if ahead > 0 else 'forward'} 0.16 m with raw commands")
 
     def touch_up(self, grid, budget):
         """Revisit cells the monitor still sees mostly unswept, nearest first, until none are left
