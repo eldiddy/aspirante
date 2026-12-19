@@ -244,7 +244,7 @@ def dense_loft() -> House:
     """Level 5: furniture everywhere. Aisles of 0.65-0.7 m between bookshelves and sofas, a dining
     table with eight chairs in pairs, a bar with stools and a kids' table with four small chairs: clusters
     of thin legs the lidar sees as scattered posts, and 0.8 m doors."""
-    h = House("dense_loft", "Dense loft · narrow aisles and chair legs", (12.0, 8.0), (1.0, 4.0))
+    h = House("dense_loft", "Dense loft · aisles and chair legs", (12.0, 8.0), (1.0, 4.0))
     h.outer()
     # private rooms on the right, x in [8, 12]: library (bottom) and kids' room (top)
     h.vwall(8.0, 0, 8.0, doors=[(1.6, 0.8), (6.4, 0.8)])
